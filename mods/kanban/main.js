@@ -1,9 +1,9 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, VirtualListScrollHandle } from "gpui-base";
 import { fileText, previewPanel } from "./files.js";
-import { currentSession, deliverContext, sessionFor, taskContext } from "./context.js";
+import { currentSession, deliverContext, taskContext } from "./context.js";
 import {
-  appHome, checking, closeOverlay, exec, notify, openOverlay, props, run, settings, theme, window,
+  appHome, checking, closeOverlay, exec, notify, openOverlay, props, settings, theme, window,
 } from "herdr";
 
 const columns = [
@@ -57,9 +57,8 @@ function card(task, selected, colors, select, open) {
       .child(localTime(task.updated_at)));
 }
 
-function details(task, width, colors, close, session, focus, open, context) {
+function details(task, width, colors, close, open, context) {
   const [, status, color] = columns.find(column => column[0] === task.status);
-  const destination = session.agent;
   const fields = [
     ["Prioritas", priorities[task.priority]],
     ["Tujuan", task.goal],
@@ -67,9 +66,7 @@ function details(task, width, colors, close, session, focus, open, context) {
     ["Tindakan Anda", task.request],
     ["Langkah berikutnya", task.next_step],
     ["Bukti dan pemeriksaan", task.evidence],
-    [destination ? "Agen dan sesi" : "Agen",
-      destination ? task.agent + " · " + destination.address : task.agent],
-    ["Ruang dan tab", destination && destination.space_name + " · " + destination.tab_name],
+    ["Agen", task.agent],
     ["Terakhir diperbarui", localTime(task.updated_at)],
   ];
   const content = v_flex().p(18).gap(16)
@@ -78,20 +75,14 @@ function details(task, width, colors, close, session, focus, open, context) {
     .child(div().text_color(colors[color]).font_medium().child(status))
     .children(fields.filter(([, text]) => text).map(([label, text], index) =>
       v_flex().gap(4).child(div().text_size(12).text_color(colors.muted).child(label))
-        .child(fileText("detail-link-" + index, text, colors, open))))
-    .when(Boolean(task.terminal && session.error), el =>
-      el.child(div().text_color(colors.muted).child(session.error)));
+        .child(fileText("detail-link-" + index, text, colors, open))));
 
   return v_flex().w(width).flex_none().h_full().min_h(0)
     .border_l(1).border_color(colors.border).bg(colors.surface)
     .child(h_flex().p(12).gap(6).flex_wrap().flex_none()
       .child(button("close-detail", "Tutup detail", close, colors))
-      .when(Boolean(destination), el => el.child(button("focus-agent", "Buka sesi", focus, colors)))
       .child(button("send-context", context.sending ? "Mengirim…" : "Kirim ke sesi saat ini",
         context.send, colors)))
-    .when(Boolean(context.target), el => el.child(
-      div().px(12).pb(8).text_size(12).text_color(colors.muted).child(context.target)
-    ))
     .child(div().flex_1().min_h(0).child(
       div().id("detail-" + task.id).size_full().overflow_y_scrollbar().child(content)
     ));
@@ -152,32 +143,9 @@ export default class Kanban extends View {
           }).child(project.name)));
   }
 
-  focusSession(task, destination, cx) {
-    cx.spawn(async context => {
-      try {
-        const board = await readBoard();
-        if (this.selected !== task.id) return;
-        const latest = board.tasks.find(item => item.id === task.id);
-        const current = latest && sessionFor(latest, board.projects).agent;
-        if (current && current.address === destination.address &&
-            current.space === destination.space && current.tab === destination.tab &&
-            current.pane === destination.pane && latest.project === task.project) {
-          closeOverlay(props().overlay);
-          run("agent.focus", { terminal: current.address });
-          return;
-        }
-      } catch {
-        this.error = true;
-      }
-      this.sessionError = task.id;
-      context.notify();
-    });
-  }
-
   select(task, cx) {
     this.selected = task.id;
     this.detailId = task.id;
-    this.sessionError = null;
     this.preview = null;
     cx.notify();
   }
@@ -330,21 +298,16 @@ export default class Kanban extends View {
     const sidebar = div().id("detail-sidebar").h_full().flex_none().overflow_hidden()
       .w(detail && this.selected !== null ? this.detailWidth : 0)
       .transition("width", { duration: 220, easing: "ease-in-out" })
-      .when(Boolean(detail), el => {
-        const session = this.sessionError === detail.id
-          ? { error: "Tujuan sesi berubah. Pilih kembali kartu ini." }
-          : sessionFor(detail, this.projects);
-        return el.child(details(detail, this.detailWidth, colors, (_event, cx) => {
+      .when(Boolean(detail), el => el.child(details(
+        detail, this.detailWidth, colors, (_event, cx) => {
           this.selected = null;
           this.preview = null;
           cx.notify();
-        }, session, (_event, cx) => this.focusSession(detail, session.agent, cx),
-        (reference, cx) => this.openFile(detail, reference, cx), {
-          target: currentSession(detail, this.projects, this.origin).target,
+        }, (reference, cx) => this.openFile(detail, reference, cx), {
           sending: this.sending,
           send: (_event, cx) => this.sendContext(detail, cx),
-        }));
-      });
+        }
+      )));
     const board = h_flex().flex_1().min_w(0).min_h(0).gap(12).p(14)
       .children(columns.map(column => this.column(column, visible, colors)));
     const workspace = v_flex().flex_1().min_w(0).h_full().child(board)

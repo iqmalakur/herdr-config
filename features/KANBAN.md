@@ -43,31 +43,10 @@ When a legacy project has a verified root, use `register` with
 `--from-name "Old name"` to link those cards. Never merge unrelated projects.
 The mapping and tasks live in the local SQLite database. Do not edit it directly.
 
-## Assign the session for Buka sesi
-
-Leave `terminal` empty by default. Add an address only when you can
-verify that the terminal belongs to the agent doing this task.
-If the session is missing or uncertain, keep the card without **Buka sesi**.
-
-1. Treat `HC_TERMINAL_ID` as a candidate. A shared daemon can inherit
-   an address from another project.
-2. Run `herdr-app ls` and find the matching agent, space, tab and terminal.
-3. Verify the live working directory with `hc get <address> --json`.
-   Read only the address and directory metadata. Never inspect terminal output.
-4. Resolve the directory with `kanban resolve <directory>`.
-   Confirm the result matches the task project.
-5. Record the agent name and the verified address in `terminal`.
-   Repeat the checks on handoff or when changing sessions.
-
-Never guess the address or use the active tab as a fallback.
-If any check fails, omit `terminal` on creation.
-On an existing card, explicitly set `"terminal": ""` to clear the address.
-Omitting it on update would keep the previous address.
-Keep tracking work without a session link. The board checks the live
-target again before navigating.
-
 ## Send task context
 
+Record the agent name in `agent`. Omit `terminal` when creating or updating cards.
+Kanban ignores terminal addresses on older cards.
 **Kirim ke sesi saat ini** checks the session active when Kanban opened.
 The board sends the latest context with `hc send --if idle` to a verified agent.
 Herdr can wait up to 60 seconds after the last key on an unfinished draft.
@@ -76,10 +55,10 @@ If delivery is unavailable or refused, the board shows an alert.
 Choose **Salin konteks** to copy the latest card details or **Batal** to cancel.
 If delivery is uncertain, check the session before trying again.
 Never retry automatically.
-Check the displayed space, tab, agent and terminal before pasting.
+Check the destination space, tab, agent and terminal in Herdr before pasting.
 If the session is unavailable, choose the correct destination manually.
 Review any unfinished draft before pasting with Cmd+V.
-Copying leaves the card and its recorded session unchanged.
+Copying leaves the card unchanged.
 Update the card only when work starts or resumes.
 
 ## Task template

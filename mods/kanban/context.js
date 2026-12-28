@@ -1,47 +1,34 @@
 import { agents, exec, home, panes, spaces } from "herdr";
 
-export function sessionFor(task, projects, origin) {
-  const address = origin ? origin.terminal : task.terminal;
-  if (!address) return {};
+export function currentSession(task, projects, origin) {
+  if (!origin?.terminal) return { reason: "Sesi asal tidak tersedia." };
+  const address = origin.terminal;
   const agent = agents().find(item => item.address === address);
-  if (!agent) return { error: "Sesi tidak tersedia" };
-  if (origin) {
-    if (origin.shown || agent.space !== origin.space || agent.tab !== origin.tab ||
-        agent.pane !== origin.pane || (agent.app ?? agent.program?.key) !== origin.app) {
-      return { error: "Sesi asal tidak dapat diverifikasi" };
-    }
-  } else {
-    const names = [agent.app, agent.program?.name, agent.program?.key];
-    if (!names.some(name => name?.toLowerCase() === task.agent.toLowerCase())) {
-      return { error: "Agen di terminal ini telah berubah" };
-    }
+  if (!agent) return { reason: "Sesi tidak tersedia." };
+  if (origin.shown || agent.space !== origin.space || agent.tab !== origin.tab ||
+      agent.pane !== origin.pane || (agent.app ?? agent.program?.key) !== origin.app) {
+    return { reason: "Sesi asal tidak dapat diverifikasi." };
   }
 
   const space = spaces().find(item => item.id === agent.space);
   const pane = panes().find(item => item.terminal === address &&
     item.pane === agent.pane && item.tab === agent.tab);
   if (!pane?.cwd || !space || space.machine || !space.tabs.some(tab => tab.id === agent.tab)) {
-    return { error: "Ruang atau tab sesi tidak dapat diverifikasi" };
+    return { reason: "Ruang atau tab sesi tidak dapat diverifikasi." };
   }
   const project = projects.filter(item =>
     pane.cwd === item.root || pane.cwd.startsWith(item.root + "/")
   ).sort((first, second) => second.root.length - first.root.length)[0];
   if (project?.name !== task.project) {
-    return { error: "Direktori sesi tidak cocok dengan proyek ini" };
+    return { reason: "Direktori sesi tidak cocok dengan proyek ini." };
   }
-  return { agent };
-}
 
-export function currentSession(task, projects, origin) {
-  if (!origin?.terminal) return { reason: "Sesi asal tidak tersedia." };
-  const { agent, error } = sessionFor(task, projects, origin);
-  if (!agent) return { reason: error + "." };
   const name = agent.program?.name || agent.app;
   if (!name) return { reason: "Agen di sesi asal tidak dapat diverifikasi." };
-  const target = [agent.space_name, "Tab " + agent.tab_name, name, agent.address].join(" · ");
   if (agent.status !== "idle") {
-    return { target, reason: "Agen belum siap menerima pesan." };
+    return { reason: "Agen belum siap menerima pesan." };
   }
+  const target = [agent.space_name, "Tab " + agent.tab_name, name, agent.address].join(" · ");
   return { target, address: agent.address };
 }
 

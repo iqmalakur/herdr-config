@@ -58,7 +58,7 @@ class Tasks(unittest.TestCase):
         self.assertTrue(first["updated_at"].endswith("+00:00"))
         self.command("update", 1, 1, '{"status":"doing"}', error="agent")
         self.command("update", 1, 1, json.dumps(dict(
-            status="doing", agent="Codex", terminal="t7", progress="Uji filter",
+            status="doing", agent="Codex", progress="Uji filter",
         )))
         self.command("update", 1, 2, '{"status":"review"}', error="request")
         self.command("update", 1, 2, '{"status":"review","request":"Tinjau hasil"}')
@@ -144,18 +144,25 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.command("get", task["id"]), dict(task, project="New name"))
         self.assertEqual(self.command("board")["projects"], [child, renamed])
 
-    def test_legacy_mapping_and_unverified_session(self):
+    def test_legacy_mapping_and_terminal(self):
         self.register_projects()
         task = self.command("create", json.dumps(self.todo))
+        self.assertNotIn("terminal", task)
+        self.command("create", json.dumps(dict(self.todo, terminal="t7")), error="terminal")
+        self.command("update", 1, 1, '{"terminal":"t7"}', error="terminal")
+
         with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
             db.execute("DROP TABLE projects")
+            db.execute("UPDATE tasks SET terminal = 't7' WHERE id = 1")
+
         self.assertEqual(self.command("list"), [task])
         self.command("register", "New", self.a, "--from-name", "A")
         self.assertEqual(self.command("get", 1), dict(task, project="New"))
+        self.assertEqual(self.command("board")["tasks"], [dict(task, project="New")])
         changed = self.command("update", 1, 1, json.dumps(dict(
             status="doing", agent="Codex", progress="Mulai memeriksa",
         )))
-        self.assertEqual(changed["terminal"], "")
+        self.assertNotIn("terminal", changed)
 
     def test_preview(self):
         self.register_projects()

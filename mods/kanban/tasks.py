@@ -13,7 +13,7 @@ from projects import register, registry, rename, resolve
 
 DATABASE = Path(__file__).resolve().parents[2] / "data" / "kanban.sqlite3"
 FIELDS = (
-    "project", "title", "goal", "status", "agent", "terminal",
+    "project", "title", "goal", "status", "agent",
     "progress", "next_step", "request", "evidence", "priority",
 )
 
@@ -56,6 +56,12 @@ def validate(changes, current):
     return task
 
 
+def task_from_row(row):
+    task = {"priority": "low", **dict(row)}
+    task.pop("terminal", None)
+    return task
+
+
 def get(db, task_id):
     row = db.execute(
         """
@@ -67,7 +73,7 @@ def get(db, task_id):
     ).fetchone()
     if row is None:
         raise ValueError(f"Task {task_id} not found.")
-    return {"priority": "low", **dict(row)}
+    return task_from_row(row)
 
 
 def read(command, task_id=None, path=None):
@@ -108,7 +114,7 @@ def read(command, task_id=None, path=None):
             ORDER BY updated_at DESC, id DESC
             """
         )
-        tasks = [{"priority": "low", **dict(row)} for row in rows]
+        tasks = [task_from_row(row) for row in rows]
         if command == "board":
             return {"projects": registry(db), "tasks": tasks}
         return tasks
@@ -191,7 +197,7 @@ def write(args):
             )
             VALUES (
                 :updated_at, :project, :title, :goal, :status, :priority,
-                :agent, :terminal, :progress, :next_step, :request, :evidence
+                :agent, '', :progress, :next_step, :request, :evidence
             )
             """,
             task,
@@ -218,7 +224,6 @@ def update(db, task_id, revision, changes):
             status = :status,
             priority = :priority,
             agent = :agent,
-            terminal = :terminal,
             progress = :progress,
             next_step = :next_step,
             request = :request,

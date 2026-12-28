@@ -51,22 +51,36 @@ test("Send only to the original idle agent and offer copying only on refusal", a
   assert.equal(alerts.length, 0);
   assert.equal(notices.at(-1).level, "success");
 
+  board.tasks[0] = { ...task, terminal: "t9" };
+  click();
+  await pending;
+
+  assert.equal(sends.length, 2);
+  assert.deepEqual(sends[1], sends[0]);
+  view.origin = null;
+  click();
+  await pending;
+
+  assert.equal(sends.length, 2);
+  assert.equal(alerts.length, 1);
+  view.origin = origin;
   agent.status = "working";
   click();
   await pending;
-  assert.equal(sends.length, 1);
-  assert.equal(alerts.length, 1);
+
+  assert.equal(sends.length, 2);
+  assert.equal(alerts.length, 2);
 
   agent.status = "idle";
   result = { code: 10, stderr: '{"error":{"kind":"status_mismatch"}}' };
   click();
   await pending;
-  assert.equal(alerts.length, 2);
+  assert.equal(alerts.length, 3);
 
   result = { code: 1, stderr: "Connection lost" };
   click();
   await pending;
-  assert.equal(sends.length, 3);
-  assert.equal(alerts.length, 2);
+  assert.equal(sends.length, 4);
+  assert.equal(alerts.length, 3);
   assert.equal(notices.at(-1).level, "warning");
 });
