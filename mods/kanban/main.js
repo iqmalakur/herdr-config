@@ -1,9 +1,9 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, VirtualListScrollHandle } from "gpui-base";
 import { fileText, previewPanel } from "./files.js";
+import { currentSession, deliverContext, sessionFor, taskContext } from "./context.js";
 import {
-  agents, appHome, checking, closeOverlay, exec, panes, props, run, settings,
-  spaces, theme, window,
+  appHome, checking, closeOverlay, exec, notify, openOverlay, props, run, settings, theme, window,
 } from "herdr";
 
 const columns = [
@@ -57,30 +57,7 @@ function card(task, selected, colors, select, open) {
       .child(localTime(task.updated_at)));
 }
 
-function sessionFor(task, projects) {
-  if (!task.terminal) return {};
-  const agent = agents().find(item => item.address === task.terminal);
-  if (!agent) return { error: "Sesi tidak tersedia" };
-  const names = [agent.app, agent.program?.name, agent.program?.key];
-  if (!names.some(name => name?.toLowerCase() === task.agent.toLowerCase())) {
-    return { error: "Agen di terminal ini telah berubah" };
-  }
-  const space = spaces().find(item => item.id === agent.space);
-  const pane = panes().find(item => item.terminal === agent.address &&
-    item.pane === agent.pane && item.tab === agent.tab);
-  if (!pane?.cwd || !space || space.machine || !space.tabs.some(tab => tab.id === agent.tab)) {
-    return { error: "Ruang atau tab sesi tidak dapat diverifikasi" };
-  }
-  const project = projects.filter(item =>
-    pane.cwd === item.root || pane.cwd.startsWith(item.root + "/")
-  ).sort((first, second) => second.root.length - first.root.length)[0];
-  if (project?.name !== task.project) {
-    return { error: "Direktori sesi tidak cocok dengan proyek ini" };
-  }
-  return { agent };
-}
-
-function details(task, width, colors, close, session, focus, open) {
+function details(task, width, colors, close, session, focus, open, context) {
   const [, status, color] = columns.find(column => column[0] === task.status);
   const destination = session.agent;
   const fields = [
@@ -107,9 +84,14 @@ function details(task, width, colors, close, session, focus, open) {
 
   return v_flex().w(width).flex_none().h_full().min_h(0)
     .border_l(1).border_color(colors.border).bg(colors.surface)
-    .child(h_flex().p(12).gap(6).flex_none().justify_between()
+    .child(h_flex().p(12).gap(6).flex_wrap().flex_none()
       .child(button("close-detail", "Tutup detail", close, colors))
-      .when(Boolean(destination), el => el.child(button("focus-agent", "Buka sesi", focus, colors))))
+      .when(Boolean(destination), el => el.child(button("focus-agent", "Buka sesi", focus, colors)))
+      .child(button("send-context", context.sending ? "Mengirim…" : "Kirim ke sesi saat ini",
+        context.send, colors)))
+    .when(Boolean(context.target), el => el.child(
+      div().px(12).pb(8).text_size(12).text_color(colors.muted).child(context.target)
+    ))
     .child(div().flex_1().min_h(0).child(
       div().id("detail-" + task.id).size_full().overflow_y_scrollbar().child(content)
     ));
@@ -117,10 +99,13 @@ function details(task, width, colors, close, session, focus, open) {
 
 export default class Kanban extends View {
   init(_props, cx) {
+    this.alert = props()?.alert;
+    if (this.alert) return;
     this.tasks = [];
     this.projects = [];
     this.projectId = null;
     this.selected = null;
+    this.origin = props()?.origin;
     this.detailWidth = 0;
     this.scroll = VirtualListScrollHandle.new();
     if (checking()) return;
@@ -197,6 +182,93 @@ export default class Kanban extends View {
     cx.notify();
   }
 
+  showContextAlert(taskId, reason) {
+    openOverlay({
+      mod: "kanban", kind: "dialog", modal: true, width: 400, height: 178,
+      props: { alert: { taskId, reason } },
+    });
+  }
+
+  sendContext(task, cx) {
+    if (this.sending || this.selected !== task.id) return;
+    this.sending = true;
+    cx.notify();
+    cx.spawn(async context => {
+      let attempted = false;
+      try {
+        const board = await readBoard();
+        if (this.selected !== task.id) return;
+        const latest = board.tasks.find(item => item.id === task.id);
+        if (!latest || latest.project !== task.project) {
+          return this.showContextAlert(task.id, "Tugas atau proyek berubah. Periksa kembali kartu.");
+        }
+        const session = currentSession(latest, board.projects, this.origin);
+        if (session.reason) return this.showContextAlert(task.id, session.reason);
+
+        attempted = true;
+        const rejection = await deliverContext(latest, session.address);
+        if (rejection) {
+          if (this.selected === task.id) return this.showContextAlert(task.id, rejection);
+          return notify({ title: rejection, level: "warning" });
+        }
+        notify({
+          title: "Konteks tugas #" + task.id + " terkirim",
+          body: session.target,
+          level: "success",
+        });
+        if (this.selected === task.id) closeOverlay(props().overlay);
+      } catch {
+        if (attempted) {
+          notify({
+            title: "Pengiriman tugas #" + task.id + " belum terkonfirmasi",
+            body: "Periksa sesi sebelum mengirim ulang.",
+            level: "warning",
+          });
+        } else {
+          this.showContextAlert(task.id, "Kartu terbaru tidak dapat dibaca.");
+        }
+      } finally {
+        this.sending = false;
+        context.notify();
+      }
+    });
+  }
+
+  contextAlert(colors) {
+    const close = () => {
+      this.copying = false;
+      closeOverlay(props().overlay);
+    };
+    const copy = (_event, cx) => {
+      if (this.copying) return;
+      this.copying = true;
+      cx.spawn(async context => {
+        try {
+          const board = await readBoard();
+          if (!this.copying) return;
+          const task = board.tasks.find(item => item.id === this.alert.taskId);
+          if (!task) throw new Error();
+          context.write_to_clipboard(taskContext(task));
+          close();
+          notify({ title: "Konteks disalin", level: "success" });
+        } catch {
+          this.copying = false;
+          this.copyError = "Konteks tidak dapat disalin. Coba lagi.";
+          context.notify();
+        }
+      });
+    };
+    return v_flex().size_full().p(18).gap(10).bg(colors.popover)
+      .text_size(13).text_color(colors.foreground)
+      .child(div().font_semibold().text_size(16).child("Konteks tidak dapat dikirim"))
+      .child(div().text_color(colors.muted).child(this.copyError || this.alert.reason))
+      .child(div().flex_1())
+      .child(h_flex().justify_end().gap(8)
+        .child(button("cancel-context", "Batal", close, colors))
+        .child(button("copy-context", this.copying ? "Menyalin…" : "Salin konteks", copy, colors)
+          .bg(colors.solid).text_color(colors.solid_foreground)));
+  }
+
   openFile(task, reference, cx) {
     this.select(task, cx);
     const file = { reference };
@@ -251,6 +323,7 @@ export default class Kanban extends View {
 
   render() {
     const colors = theme();
+    if (this.alert) return this.contextAlert(colors);
     const detail = this.tasks.find(task => task.id === this.detailId);
     const project = this.projects.find(item => item.id === this.projectId);
     const visible = project ? this.tasks.filter(task => task.project === project.name) : this.tasks;
@@ -266,7 +339,11 @@ export default class Kanban extends View {
           this.preview = null;
           cx.notify();
         }, session, (_event, cx) => this.focusSession(detail, session.agent, cx),
-        (reference, cx) => this.openFile(detail, reference, cx)));
+        (reference, cx) => this.openFile(detail, reference, cx), {
+          target: currentSession(detail, this.projects, this.origin).target,
+          sending: this.sending,
+          send: (_event, cx) => this.sendContext(detail, cx),
+        }));
       });
     const board = h_flex().flex_1().min_w(0).min_h(0).gap(12).p(14)
       .children(columns.map(column => this.column(column, visible, colors)));

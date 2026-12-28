@@ -1,7 +1,7 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
-  appHome, checking, closeOverlay, exec, layout, openOverlay, panes, props,
+  agents, appHome, checking, closeOverlay, exec, focused, layout, openOverlay, panes, props,
   run, settings, setShared, shared, spaces, theme, window,
 } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
@@ -98,9 +98,20 @@ export default class Tabs extends View {
       .justify_center().gap(6).rounded(7).text_size(12.5).text_color(colors.muted)
       .accessibility_label(label).tooltip(label).cursor_pointer()
       .hover(style => style.bg(colors.hover)).on_mouse_down("left", stop)
-      .on_click(() => openOverlay({
-        mod: "kanban", kind: "dialog", modal: true, width: 0.96, height: 0.93,
-      }))
+      .on_click(() => {
+        const origin = focused();
+        const agent = agents().find(item => item.address === origin?.terminal);
+        openOverlay({
+          mod: "kanban", kind: "dialog", modal: true, width: 0.96, height: 0.93,
+          props: {
+            origin: origin && {
+              space: origin.space, tab: origin.tab, pane: origin.pane,
+              terminal: origin.terminal, shown: origin.shown,
+              app: agent?.app ?? agent?.program?.key ?? null,
+            },
+          },
+        });
+      })
       .child(h_flex().gap(1).h(13).children([13, 9, 11].map(height =>
         div().w(3).h(height).rounded(1).bg(colors.muted))))
       .when(showLabel, el => el.child("Kanban"))

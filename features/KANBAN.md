@@ -66,6 +66,22 @@ Omitting it on update would keep the previous address.
 Keep tracking work without a session link. The board checks the live
 target again before navigating.
 
+## Send task context
+
+**Kirim ke sesi saat ini** checks the session active when Kanban opened.
+The board sends the latest context with `hc send --if idle` to a verified agent.
+Herdr can wait up to 60 seconds after the last key on an unfinished draft.
+The message may arrive after a tab switch. Never clear the draft automatically.
+If delivery is unavailable or refused, the board shows an alert.
+Choose **Salin konteks** to copy the latest card details or **Batal** to cancel.
+If delivery is uncertain, check the session before trying again.
+Never retry automatically.
+Check the displayed space, tab, agent and terminal before pasting.
+If the session is unavailable, choose the correct destination manually.
+Review any unfinished draft before pasting with Cmd+V.
+Copying leaves the card and its recorded session unchanged.
+Update the card only when work starts or resumes.
+
 ## Task template
 
 Write card text in Indonesian. Omit credentials and sensitive information.
