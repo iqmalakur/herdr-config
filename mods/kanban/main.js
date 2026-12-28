@@ -66,7 +66,7 @@ function details(task, width, colors, close, open, context) {
     ["Tindakan Anda", task.request],
     ["Langkah berikutnya", task.next_step],
     ["Bukti dan pemeriksaan", task.evidence],
-    ["Agen", task.agent],
+    ["Agent", task.agent],
     ["Terakhir diperbarui", localTime(task.updated_at)],
   ];
   const content = v_flex().p(18).gap(16)

@@ -14,7 +14,7 @@ export function currentSession(task, projects, origin) {
   const pane = panes().find(item => item.terminal === address &&
     item.pane === agent.pane && item.tab === agent.tab);
   if (!pane?.cwd || !space || space.machine || !space.tabs.some(tab => tab.id === agent.tab)) {
-    return { reason: "Ruang atau tab sesi tidak dapat diverifikasi." };
+    return { reason: "Space atau tab sesi tidak dapat diverifikasi." };
   }
   const project = projects.filter(item =>
     pane.cwd === item.root || pane.cwd.startsWith(item.root + "/")
@@ -24,9 +24,9 @@ export function currentSession(task, projects, origin) {
   }
 
   const name = agent.program?.name || agent.app;
-  if (!name) return { reason: "Agen di sesi asal tidak dapat diverifikasi." };
+  if (!name) return { reason: "Agent di sesi asal tidak dapat diverifikasi." };
   if (agent.status !== "idle") {
-    return { reason: "Agen belum siap menerima pesan." };
+    return { reason: "Agent belum siap menerima pesan." };
   }
   const target = [agent.space_name, "Tab " + agent.tab_name, name, agent.address].join(" · ");
   return { target, address: agent.address };
@@ -56,7 +56,7 @@ export async function deliverContext(task, address) {
   } else {
     const { error } = JSON.parse(result.stderr || result.stdout);
     if (["status_mismatch", "blocked"].includes(error?.kind)) {
-      return "Agen sudah tidak idle.";
+      return "Agent sudah tidak idle.";
     }
     if (["not_found", "finished", "machine_unknown"].includes(error?.kind)) {
       return "Sesi asal tidak tersedia lagi.";

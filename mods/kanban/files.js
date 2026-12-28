@@ -32,7 +32,7 @@ export function previewPanel(file, colors, scroll, close, edit) {
       div().id("edit-file").cursor_pointer().text_color(colors.accent)
         .on_click(edit).child("Buka di VS Code")
     ))
-    .child(div().id("close-preview").cursor_pointer().on_click(close).child("Tutup pratinjau"));
+    .child(div().id("close-preview").cursor_pointer().on_click(close).child("Tutup preview"));
   const panel = v_flex().h("42%").min_h(0).flex_none().bg(colors.surface)
     .border_t(1).border_color(colors.border).child(header);
   if (file.error || !file.lines) {
