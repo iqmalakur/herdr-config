@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, VirtualListScrollHandle } from "gpui-base";
 import { fileText, previewPanel } from "./files.js";
+import { button } from "./ui.js";
 import { currentSession, deliverContext, taskContext } from "./context.js";
 import {
   appHome, checking, closeOverlay, exec, notify, openOverlay, props, settings, theme, window,
@@ -32,12 +33,6 @@ function localTime(value) {
   const pad = number => String(number).padStart(2, "0");
   const day = [pad(date.getDate()), pad(date.getMonth() + 1), date.getFullYear()];
   return day.join("/") + " · " + pad(date.getHours()) + ":" + pad(date.getMinutes());
-}
-
-function button(id, label, action, colors) {
-  return div().id(id).flex_none().px(10).py(6).rounded(6)
-    .text_color(colors.foreground).bg(colors.raised).cursor_pointer()
-    .hover(style => style.bg(colors.hover)).on_click(action).child(label);
 }
 
 function card(task, selected, colors, select, open) {
