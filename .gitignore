@@ -1,0 +1,14 @@
+# Herdr writes generated files and runtime state here.
+/*
+!/.gitignore
+!/AGENTS.local.md
+!/settings.json
+!/keys.json
+
+# Add each custom layout, mod, or theme by name.
+!/layouts/
+/layouts/*
+!/mods/
+/mods/*
+!/themes/
+/themes/*
