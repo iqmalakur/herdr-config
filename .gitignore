@@ -1,6 +1,7 @@
 # Herdr writes generated files and runtime state here.
 /*
 !/.gitignore
+!/README.md
 !/AGENTS.local.md
 !/settings.json
 !/keys.json
