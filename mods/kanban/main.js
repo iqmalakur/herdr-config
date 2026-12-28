@@ -13,7 +13,11 @@ const columns = [
   ["done", "Selesai", "done"],
 ];
 
-const priorities = { low: "Rendah", medium: "Sedang", high: "Tinggi" };
+const priorities = {
+  low: ["Rendah", "accent"],
+  medium: ["Sedang", "working"],
+  high: ["Tinggi", "blocked"],
+};
 
 async function readBoard() {
   const result = await exec("/usr/bin/python3", [
@@ -37,6 +41,7 @@ function button(id, label, action, colors) {
 }
 
 function card(task, selected, colors, select, open) {
+  const [priority, tone] = priorities[task.priority];
   const text = task.request || task.progress || task.next_step;
   const summary = text.length > 160 && !text.includes("](") ? text.slice(0, 157) + "…" : text;
   return v_flex().id("task-" + task.id).flex_none().p(12).gap(6).rounded(8)
@@ -47,9 +52,8 @@ function card(task, selected, colors, select, open) {
     .child(h_flex().cursor_pointer().gap(8).text_size(12).text_color(colors.muted)
       .child(div().cursor_pointer().flex_none().font_semibold().child("#" + task.id))
       .child(div().cursor_pointer().flex_1().min_w(0).truncate().child(task.project))
-      .child(div().cursor_pointer().flex_none()
-        .text_color(task.priority === "high" ? colors.blocked : colors.muted)
-        .child(priorities[task.priority])))
+      .child(div().cursor_pointer().flex_none().px(5).rounded(4).bg(colors.surface)
+        .font_medium().text_color(colors[tone]).child(priority)))
     .child(div().cursor_pointer().font_semibold().text_size(14).child(task.title))
     .child(div().cursor_pointer().text_color(task.request ? colors.blocked : colors.muted)
       .child(fileText("card-" + task.id, summary, colors, open)))
@@ -60,7 +64,7 @@ function card(task, selected, colors, select, open) {
 function details(task, width, colors, close, open, context) {
   const [, status, color] = columns.find(column => column[0] === task.status);
   const fields = [
-    ["Prioritas", priorities[task.priority]],
+    ["Prioritas", ...priorities[task.priority]],
     ["Tujuan", task.goal],
     ["Terakhir dikerjakan", task.progress],
     ["Tindakan Anda", task.request],
@@ -73,9 +77,10 @@ function details(task, width, colors, close, open, context) {
     .child(div().text_color(colors.muted).child(task.project))
     .child(div().text_size(18).line_height(1.35).font_semibold().child(task.title))
     .child(div().text_color(colors[color]).font_medium().child(status))
-    .children(fields.filter(([, text]) => text).map(([label, text], index) =>
+    .children(fields.filter(([, text]) => text).map(([label, text, tone], index) =>
       v_flex().gap(4).child(div().text_size(12).text_color(colors.muted).child(label))
-        .child(fileText("detail-link-" + index, text, colors, open))));
+        .child(fileText("detail-link-" + index, text, colors, open)
+          .when(Boolean(tone), el => el.font_medium().text_color(colors[tone])))));
 
   return v_flex().w(width).flex_none().h_full().min_h(0)
     .border_l(1).border_color(colors.border).bg(colors.surface)
