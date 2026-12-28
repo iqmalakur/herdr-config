@@ -1,5 +1,5 @@
 import { View, div } from "gpui-kit";
-import { h_flex, v_flex, VirtualListScrollHandle } from "gpui-base";
+import { h_flex, v_flex, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
 import { fileText, plainFileText, previewPanel } from "./files.js";
 import { button } from "./ui.js";
 import { currentSession, deliverContext, taskContext } from "./context.js";
@@ -13,6 +13,13 @@ const columns = [
   ["review", "Perlu tindakan Anda", "blocked"],
   ["done", "Selesai", "done"],
 ];
+
+const columnWidth = 240;
+const columnGap = 12;
+const boardPadding = 14;
+const boardWidth = columns.length * columnWidth + (columns.length - 1) * columnGap
+  + 2 * boardPadding;
+const sidebarWidth = 390;
 
 const priorities = {
   low: ["Rendah", "accent"],
@@ -79,6 +86,7 @@ function details(task, width, colors, close, open, context) {
   return v_flex().w(width).flex_none().h_full().min_h(0)
     .border_l(1).border_color(colors.border).bg(colors.surface)
     .child(h_flex().p(12).gap(6).flex_wrap().flex_none()
+      .when(context.overlay, el => el.justify_end())
       .child(button("close-detail", "Tutup detail", close, colors))
       .child(button("send-context", context.sending ? "Mengirim…" : "Kirim ke sesi saat ini",
         context.send, colors)))
@@ -96,7 +104,8 @@ export default class Kanban extends View {
     this.projectId = null;
     this.selected = null;
     this.origin = props()?.origin;
-    this.detailWidth = 0;
+    this.width = 0;
+    this.boardScroll = ScrollHandle.new();
     this.scroll = VirtualListScrollHandle.new();
     if (checking()) return;
     this.refresh(cx);
@@ -272,11 +281,40 @@ export default class Kanban extends View {
     });
   }
 
+  get narrow() {
+    return this.width < boardWidth + sidebarWidth;
+  }
+
+  rememberColumn(cx) {
+    if (this.width >= boardWidth || this.measuring) return;
+    // Scroll handles report the last completed layout.
+    this.measuring = cx.timer.after(30, () => {
+      this.measuring = null;
+      if (this.width >= boardWidth) return;
+      const right = this.boardScroll.offset().x + this.width - boardPadding;
+      const count = Math.floor((right + columnGap) / (columnWidth + columnGap));
+      this.lastColumn = Math.max(0, count - 1);
+    });
+  }
+
+  resize(width, cx) {
+    const next = width / settings().zoom;
+    if (next === this.width) return;
+    if (next < boardWidth && this.width >= boardWidth && this.lastColumn) {
+      this.boardScroll.scroll_to_item(this.lastColumn);
+    }
+    this.width = next;
+    cx.notify();
+  }
+
   column([status, label, color], visible, colors) {
     const tasks = visible.filter(task => task.status === status);
     const list = v_flex().gap(10).pb(10).children(tasks.map(task =>
-      card(task, this.selected === task.id, colors, (_event, cx) => this.select(task, cx))));
-    return v_flex().flex_1().min_w(0).h_full().min_h(0).gap(10)
+      card(task, this.selected === task.id, colors, (_event, cx) => {
+        if (!this.narrow || this.selected === null) this.select(task, cx);
+      })));
+    return v_flex().flex_1().min_w(columnWidth).h_full().min_h(0).gap(10)
+      .when(this.width < boardWidth, el => el.flex_none().w(columnWidth))
       .child(h_flex().flex_none().gap(7).items_center().h(32)
         .child(div().size(7).rounded(4).bg(colors[color]))
         .child(div().min_w(0).font_semibold().child(label))
@@ -286,40 +324,51 @@ export default class Kanban extends View {
       ));
   }
 
-  render() {
-    const colors = theme();
-    if (this.alert) return this.contextAlert(colors);
+  workspace(colors) {
+    const narrow = this.narrow;
     const detail = this.tasks.find(task => task.id === this.detailId);
     const project = this.projects.find(item => item.id === this.projectId);
     const visible = project ? this.tasks.filter(task => task.project === project.name) : this.tasks;
+    const detailWidth = narrow ? this.width : sidebarWidth;
     const sidebar = div().id("detail-sidebar").h_full().flex_none().overflow_hidden()
-      .w(detail && this.selected !== null ? this.detailWidth : 0)
-      .transition("width", { duration: 220, easing: "ease-in-out" })
+      .w(detail && this.selected !== null ? detailWidth : 0)
+      .when(narrow, el => el.absolute().right(0).top(0)
+        .on_mouse_down("left", (_event, cx) => cx.stop_propagation()))
+      .when(!narrow, el => el.transition("width", { duration: 220, easing: "ease-in-out" }))
       .when(Boolean(detail), el => el.child(details(
-        detail, this.detailWidth, colors, (_event, cx) => {
+        detail, detailWidth, colors, (_event, cx) => {
           this.selected = null;
           this.preview = null;
           cx.notify();
         }, (reference, cx) => this.openFile(detail, reference, cx), {
+          overlay: narrow,
           sending: this.sending,
           send: (_event, cx) => this.sendContext(detail, cx),
         }
       )));
-    const board = h_flex().flex_1().min_w(0).min_h(0).gap(12).p(14)
+    const board = h_flex().id("kanban-board").size_full().gap(columnGap).p(boardPadding)
+      .when(this.width < boardWidth, el => el.overflow_x_scrollbar().track_scroll(this.boardScroll))
       .children(columns.map(column => this.column(column, visible, colors)));
-    const workspace = v_flex().flex_1().min_w(0).h_full().child(board)
-      .when(Boolean(this.preview), el => el.child(previewPanel(this.preview, colors, this.scroll,
-        (_event, cx) => {
-          this.preview = null;
-          cx.notify();
-        }, (_event, cx) => this.editFile(cx))));
-    return v_flex().size_full().text_size(13).line_height(1.45)
-      .id("kanban-modal").on_size_change(({ width }, cx) => {
-        const next = Math.min(390, Math.round(width * 0.3 / settings().zoom));
-        if (next === this.detailWidth) return;
-        this.detailWidth = next;
+    const workspace = v_flex().flex_1().min_w(0).h_full()
+      .child(div().flex_1().min_h(0)
+        .on_scroll_wheel((_event, cx) => this.rememberColumn(cx))
+        .on_window_mouse_up("left", (_event, cx) => this.rememberColumn(cx))
+        .child(board));
+    const preview = this.preview && previewPanel(this.preview, colors, this.scroll,
+      (_event, cx) => {
+        this.preview = null;
         cx.notify();
-      })
+      }, (_event, cx) => this.editFile(cx), narrow);
+    if (preview && !narrow) workspace.child(preview);
+    return h_flex().relative().flex_1().min_h(0).child(workspace).child(sidebar)
+      .when(Boolean(preview && narrow), el => el.child(preview));
+  }
+
+  render() {
+    const colors = theme();
+    if (this.alert) return this.contextAlert(colors);
+    return v_flex().size_full().text_size(13).line_height(1.45)
+      .id("kanban-modal").on_size_change(({ width }, cx) => this.resize(width, cx))
       .bg(colors.background).text_color(colors.foreground)
       .child(h_flex().flex_none().px(16).h(52).gap(12).items_center()
         .border_b(1).border_color(colors.border)
@@ -328,6 +377,6 @@ export default class Kanban extends View {
         .when(this.error, el => el.child(div().text_color(colors.blocked)
           .child("Gagal membaca tugas. Mencoba lagi…")))
         .child(button("close", "Tutup", () => closeOverlay(props().overlay), colors)))
-      .child(h_flex().flex_1().min_h(0).child(workspace).child(sidebar));
+      .child(this.workspace(colors));
   }
 }

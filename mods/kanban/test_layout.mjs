@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+
+const source = ["ui.js", "files.js", "main.js"].map(name =>
+  readFileSync(new URL(name, import.meta.url), "utf8")
+    .replace(/^import [^;]+;$/gm, "")
+    .replace(/^export (default )?/gm, "")
+).join("\n");
+
+// Record the layout and event handlers without a running Herdr window.
+function fixture(zoom = 1) {
+  const elements = new Map();
+  const revealed = [];
+  const boardScroll = {
+    offset: () => ({ x: 108 }),
+    scroll_to_item: index => revealed.push(index),
+  };
+  const cx = {
+    notify() {},
+    timer: {
+      after(_delay, callback) {
+        cx.measure = callback;
+        return {};
+      },
+    },
+  };
+
+  function element(id) {
+    const state = {};
+    const node = new Proxy(state, {
+      get(target, method) {
+        if (method === "state") return target;
+        return (...args) => {
+          if (method === "when" && args[0]) args[1](node);
+          if (method === "id") elements.set(args[0], target);
+          target[method] = args[0] ?? true;
+          return node;
+        };
+      },
+    });
+    if (id) elements.set(id, state);
+    return node;
+  }
+
+  const Kanban = runInNewContext(source + "\nKanban", {
+    View: class {},
+    div: () => element(),
+    h_flex: () => element(),
+    v_flex: () => element(),
+    v_virtual_list: element,
+    Scrollbar: { vertical: () => element() },
+    ScrollHandle: { new: () => boardScroll },
+    VirtualListScrollHandle: { new: () => ({}) },
+    checking: () => true,
+    props: () => ({}),
+    settings: () => ({ zoom }),
+    theme: () => ({}),
+  });
+  const view = new Kanban();
+  view.init({}, cx);
+  view.projects = [{ id: 1, name: "A" }];
+  view.tasks = ["todo", "doing", "review", "done"].map((status, index) => ({
+    id: index + 1, project: "A", status, priority: "low", title: "Uji",
+    goal: "Periksa", next_step: "Tinjau", updated_at: "2026-12-28",
+  }));
+
+  function render() {
+    elements.clear();
+    view.render();
+  }
+
+  function resize(width) {
+    elements.get("kanban-modal").on_size_change({ width }, cx);
+    render();
+  }
+
+  function click(id) {
+    elements.get(id).on_click({}, cx);
+    render();
+  }
+
+  render();
+  return { view, cx, elements, revealed, render, resize, click };
+}
+
+test("Keep four columns and restore the visible column after widening", () => {
+  const { view, elements, revealed, resize, cx } = fixture();
+  resize(1023);
+  const board = elements.get("kanban-board");
+  assert.equal(board.overflow_x_scrollbar, true);
+  assert.equal(board.gap, 12);
+  assert.equal(board.p, 14);
+  assert.equal(board.children.length, 4);
+  assert.ok(board.children.every(column => column.state.min_w === 240));
+  assert.ok(board.children.every(column => column.state.w === 240));
+  assert.equal(4 * board.children[0].state.min_w + 3 * board.gap + 2 * board.p, 1024);
+
+  resize(650);
+  view.rememberColumn(cx);
+  cx.measure();
+  resize(1024);
+  assert.equal(elements.get("kanban-board").overflow_x_scrollbar, undefined);
+  assert.deepEqual(revealed, []);
+  resize(650);
+  assert.deepEqual(revealed, [2]);
+});
+
+test("Switch detail and preview between layouts without losing selection", () => {
+  const { view, elements, resize, click, render } = fixture(2);
+  resize(2828);
+  click("project-1");
+  click("task-3");
+  const file = { reference: "a.js:2", line: 2, lines: ["A", "B"] };
+  view.preview = file;
+  render();
+  const scroll = elements.get("file-preview").track_scroll;
+  assert.equal(elements.get("detail-sidebar").w, 390);
+  assert.ok(elements.get("detail-sidebar").transition);
+  assert.equal(elements.get("preview-panel").h, "42%");
+
+  resize(2826);
+  assert.equal(elements.get("detail-sidebar").absolute, true);
+  assert.equal(elements.get("detail-sidebar").w, 1413);
+  assert.equal(elements.get("preview-panel").absolute, true);
+  assert.equal(view.preview, file);
+  assert.equal(elements.get("file-preview").track_scroll, scroll);
+  click("task-1");
+  assert.equal(view.selected, 3);
+
+  resize(2828);
+  assert.equal(elements.get("detail-sidebar").w, 390);
+  assert.equal(view.preview, file);
+  assert.equal(view.projectId, 1);
+  resize(1400);
+  assert.equal(elements.get("preview-panel").absolute, true);
+  click("close-preview");
+  assert.equal(view.selected, 3);
+  assert.equal(view.preview, null);
+  assert.equal(elements.get("detail-sidebar").w, 700);
+  click("close-detail");
+  assert.equal(view.selected, null);
+  assert.equal(view.projectId, 1);
+});
+
+test("A failed preview can be closed in narrow mode", () => {
+  const { view, elements, resize, click, render } = fixture();
+  resize(360);
+  click("task-2");
+  view.preview = { reference: "missing.js", error: "File tidak tersedia." };
+  render();
+
+  assert.equal(elements.has("edit-file"), false);
+  assert.equal(elements.get("preview-panel").absolute, true);
+  click("close-preview");
+  assert.equal(view.selected, 2);
+  assert.equal(view.preview, null);
+});

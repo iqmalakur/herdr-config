@@ -37,14 +37,17 @@ function fileLine(id, text, colors, open) {
   return row;
 }
 
-export function previewPanel(file, colors, scroll, close, edit) {
+export function previewPanel(file, colors, scroll, close, edit, overlay) {
   const id = "file-preview";
-  const header = h_flex().flex_none().items_center().gap(6).p(10)
+  const header = h_flex().flex_none().flex_wrap().items_center().gap(6).p(10)
     .child(div().flex_1().min_w(0).truncate().child(file.reference))
     .when(Boolean(file.lines), el =>
       el.child(button("edit-file", "Buka di VS Code", edit, colors)))
     .child(button("close-preview", "Tutup preview", close, colors));
-  const panel = v_flex().h("42%").min_h(0).flex_none().bg(colors.surface)
+  const panel = v_flex().id("preview-panel").min_h(0).flex_none().bg(colors.surface)
+    .when(overlay, el => el.absolute().inset_0()
+      .on_mouse_down("left", (_event, cx) => cx.stop_propagation()))
+    .when(!overlay, el => el.h("42%"))
     .border_t(1).border_color(colors.border).child(header);
   if (file.error || !file.lines) {
     return panel.child(div().p(12).child(file.error || "Membaca file…"));
