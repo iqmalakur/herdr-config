@@ -1,0 +1,270 @@
+"""Local task commands for Herdr agents."""
+
+import argparse
+import json
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+
+from preview import preview
+from projects import register, registry, rename, resolve
+
+
+DATABASE = Path(__file__).resolve().parents[2] / "data" / "kanban.sqlite3"
+FIELDS = (
+    "project", "title", "goal", "status", "agent", "terminal",
+    "progress", "next_step", "request", "evidence", "priority",
+)
+
+
+def validate(changes, current):
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError("Expected a non-empty JSON object.")
+    for key, value in changes.items():
+        if key not in FIELDS or not isinstance(value, str):
+            raise ValueError(f"Invalid field or value: {key}")
+        if len(value) > 4000 or "\0" in value:
+            raise ValueError(f"Invalid text in {key}")
+
+    task = {key: current.get(key, "") for key in FIELDS}
+    task["priority"] = current.get("priority", "low")
+    task.update({key: value.strip() for key, value in changes.items()})
+    if task["priority"] not in ("low", "medium", "high"):
+        raise ValueError("Priority must be low, medium or high.")
+
+    status = task["status"]
+    if status not in ("todo", "doing", "review", "done"):
+        raise ValueError("Status must be todo, doing, review or done.")
+
+    required = ["project", "title", "goal"]
+    if status != "todo":
+        required.extend(["agent", "progress"])
+    if status == "done":
+        required.append("evidence")
+        task["next_step"] = ""
+    else:
+        required.append("next_step")
+    if status == "review":
+        required.append("request")
+    else:
+        task["request"] = ""
+
+    for key in required:
+        if not task[key]:
+            raise ValueError(f"Required for {status}: {key}")
+    return task
+
+
+def get(db, task_id):
+    row = db.execute(
+        """
+        SELECT *
+        FROM tasks
+        WHERE id = ?
+        """,
+        (task_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Task {task_id} not found.")
+    return {"priority": "low", **dict(row)}
+
+
+def read(command, task_id=None, path=None):
+    if not DATABASE.exists():
+        if command in ("get", "preview"):
+            raise ValueError(f"Task {task_id} not found.")
+        if command == "board":
+            return {"projects": [], "tasks": []}
+        if command == "resolve":
+            return resolve([], path)
+        return 0 if command == "count" else []
+
+    with closing(sqlite3.connect(f"{DATABASE.as_uri()}?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        if command == "projects":
+            return registry(db)
+        if command == "resolve":
+            return resolve(registry(db), path)
+        if command == "get":
+            return get(db, task_id)
+        if command == "preview":
+            task = get(db, task_id)
+            project = require_project(db, task["project"])
+            return preview(project["root"], path)
+        if command == "count":
+            return db.execute(
+                """
+                SELECT COUNT(*)
+                FROM tasks
+                WHERE status = 'review'
+                """
+            ).fetchone()[0]
+        rows = db.execute(
+            """
+            SELECT *
+            FROM tasks
+            ORDER BY updated_at DESC, id DESC
+            """
+        )
+        tasks = [{"priority": "low", **dict(row)} for row in rows]
+        if command == "board":
+            return {"projects": registry(db), "tasks": tasks}
+        return tasks
+
+
+def ensure_priority(db):
+    columns = db.execute("PRAGMA table_info(tasks)")
+    if not any(column["name"] == "priority" for column in columns):
+        db.execute(
+            """
+            ALTER TABLE tasks
+            ADD COLUMN priority TEXT NOT NULL DEFAULT 'low'
+            """
+        )
+
+
+def initialize(db):
+    db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS projects (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            root TEXT NOT NULL UNIQUE
+        )
+        """
+    )
+    db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY,
+            revision INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL,
+            project TEXT NOT NULL,
+            title TEXT NOT NULL,
+            goal TEXT NOT NULL,
+            status TEXT NOT NULL,
+            priority TEXT NOT NULL DEFAULT 'low',
+            agent TEXT NOT NULL,
+            terminal TEXT NOT NULL,
+            progress TEXT NOT NULL,
+            next_step TEXT NOT NULL,
+            request TEXT NOT NULL,
+            evidence TEXT NOT NULL
+        )
+        """
+    )
+    ensure_priority(db)
+
+
+def require_project(db, name):
+    for project in registry(db):
+        if project["name"] == name:
+            return project
+    raise ValueError(f"Unknown project: {name}. Register its root first.")
+
+
+def write(args):
+    if args.command == "create":
+        task = validate(args.fields, {})
+    if args.command != "register" and not DATABASE.exists():
+        raise ValueError("Register a project first.")
+    DATABASE.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(DATABASE)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN IMMEDIATE")
+        initialize(db)
+        if args.command == "register":
+            return register(db, args.name, args.root, args.from_name)
+        if args.command == "rename":
+            return rename(db, args.id, args.name)
+        if args.command == "update":
+            return update(db, args.id, args.revision, args.fields)
+        require_project(db, task["project"])
+        task["updated_at"] = datetime.now(timezone.utc).isoformat()
+        result = db.execute(
+            """
+            INSERT INTO tasks (
+                updated_at, project, title, goal, status, priority,
+                agent, terminal, progress, next_step, request, evidence
+            )
+            VALUES (
+                :updated_at, :project, :title, :goal, :status, :priority,
+                :agent, :terminal, :progress, :next_step, :request, :evidence
+            )
+            """,
+            task,
+        )
+        return get(db, result.lastrowid)
+
+
+def update(db, task_id, revision, changes):
+    current = get(db, task_id)
+    if current["revision"] != revision:
+        raise ValueError(f"Stale revision. Read task {task_id} again.")
+    task = validate(changes, current)
+    require_project(db, task["project"])
+    task.update(id=task_id, revision=revision)
+    task["updated_at"] = datetime.now(timezone.utc).isoformat()
+    db.execute(
+        """
+        UPDATE tasks
+        SET revision = revision + 1,
+            updated_at = :updated_at,
+            project = :project,
+            title = :title,
+            goal = :goal,
+            status = :status,
+            priority = :priority,
+            agent = :agent,
+            terminal = :terminal,
+            progress = :progress,
+            next_step = :next_step,
+            request = :request,
+            evidence = :evidence
+        WHERE id = :id AND revision = :revision
+        """,
+        task,
+    )
+    return get(db, task_id)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Manage local Herdr Kanban tasks.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("list")
+    commands.add_parser("board")
+    commands.add_parser("projects")
+    commands.add_parser("resolve").add_argument("path")
+    show = commands.add_parser("preview")
+    show.add_argument("id", type=int)
+    show.add_argument("path")
+    add = commands.add_parser("register")
+    add.add_argument("name")
+    add.add_argument("root")
+    add.add_argument("--from-name")
+    change = commands.add_parser("rename")
+    change.add_argument("id", type=int)
+    change.add_argument("name")
+    commands.add_parser("count")
+    commands.add_parser("get").add_argument("id", type=int)
+    commands.add_parser("create").add_argument("fields", type=json.loads)
+    edit = commands.add_parser("update")
+    edit.add_argument("id", type=int)
+    edit.add_argument("revision", type=int)
+    edit.add_argument("fields", type=json.loads)
+    args = parser.parse_args()
+
+    try:
+        if args.command in ("create", "update", "register", "rename"):
+            result = write(args)
+        else:
+            result = read(args.command, getattr(args, "id", None), getattr(args, "path", None))
+        print(json.dumps(result))
+    except (ValueError, OSError, sqlite3.Error) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

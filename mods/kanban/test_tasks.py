@@ -1,0 +1,183 @@
+import json
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+
+class Tasks(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.script = self.root / "mods" / "kanban" / "tasks.py"
+        self.script.parent.mkdir(parents=True)
+        for filename in ("tasks.py", "projects.py", "preview.py"):
+            shutil.copyfile(Path(__file__).with_name(filename), self.script.with_name(filename))
+        self.a = self.root / "A"
+        self.b = self.root / "B"
+        self.a.mkdir()
+        self.b.mkdir()
+        self.todo = dict(
+            project="A", title="Perbaiki filter", goal="Sertakan hari terakhir",
+            status="todo", next_step="Periksa kueri",
+        )
+
+    def command(self, *args, error=None):
+        result = subprocess.run(
+            [sys.executable, "-B", self.script, *map(str, args)],
+            capture_output=True, text=True,
+        )
+        if error:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+            return
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def register_projects(self):
+        self.command("register", "A", self.a)
+        self.command("register", "B", self.b)
+
+    def test_lifecycle(self):
+        self.assertEqual(self.command("list"), [])
+        self.assertEqual(self.command("count"), 0)
+        self.command("create", "{}", error="non-empty")
+        self.command("create", '{"status":"unknown"}', error="Status")
+        self.command("create", '{"status":"todo"}', error="project")
+        self.assertFalse((self.root / "data").exists())
+        self.register_projects()
+
+        first = self.command("create", json.dumps(self.todo))
+        second = self.command("create", json.dumps(dict(self.todo, project="B")))
+        self.assertEqual(self.command("list"), [second, first])
+        self.assertTrue(first["updated_at"].endswith("+00:00"))
+        self.command("update", 1, 1, '{"status":"doing"}', error="agent")
+        self.command("update", 1, 1, json.dumps(dict(
+            status="doing", agent="Codex", terminal="t7", progress="Uji filter",
+        )))
+        self.command("update", 1, 2, '{"status":"review"}', error="request")
+        self.command("update", 1, 2, '{"status":"review","request":"Tinjau hasil"}')
+        self.assertEqual(self.command("count"), 1)
+        self.command("update", 1, 3, '{"status":"done"}', error="evidence")
+        done = self.command("update", 1, 3, '{"status":"done","evidence":"Tes lulus"}')
+
+        self.assertEqual(done["request"], "")
+        self.assertEqual(done["next_step"], "")
+        self.assertEqual(self.command("count"), 0)
+        self.assertEqual(self.command("list"), [done, second])
+        self.assertEqual(self.command("get", 1), done)
+
+    def test_priority(self):
+        self.register_projects()
+        first = self.command("create", json.dumps(self.todo))
+        second = self.command("create", json.dumps(dict(self.todo, priority="medium")))
+        self.assertEqual(first["priority"], "low")
+        self.assertEqual(second["priority"], "medium")
+
+        self.command("update", 1, 1, '{"priority":"high"}')
+        self.command("update", 1, 2, '{"priority":"urgent"}', error="Priority")
+        task = self.command("update", 1, 2, '{"title":"Filter tanggal"}')
+
+        self.assertEqual(task["priority"], "high")
+        self.assertEqual(self.command("get", 1), task)
+        self.assertEqual(self.command("list"), [task, second])
+
+    def test_legacy_priority(self):
+        self.register_projects()
+        first = self.command("create", json.dumps(self.todo))
+        with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
+            db.execute("ALTER TABLE tasks DROP COLUMN priority")
+
+        self.assertEqual(self.command("list"), [first])
+        self.assertEqual(self.command("get", 1), first)
+        updated = self.command("update", 1, 1, '{"priority":"medium"}')
+        self.assertEqual(updated["priority"], "medium")
+        self.assertEqual(self.command("get", 1), updated)
+
+    def test_concurrent_updates(self):
+        self.register_projects()
+        for project in ("A", "B"):
+            self.command("create", json.dumps(dict(self.todo, project=project)))
+
+        def update(task_id, title):
+            return subprocess.run(
+                [sys.executable, "-B", self.script, "update", str(task_id), "1",
+                 json.dumps({"title": title})],
+                capture_output=True, text=True,
+            )
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(update, [1, 1, 2], ["Satu", "Dua", "Tiga"]))
+
+        self.assertEqual(results[2].returncode, 0)
+        self.assertEqual(sorted(result.returncode for result in results), [0, 0, 1])
+        self.assertIn("Stale revision", "".join(result.stderr for result in results))
+        self.assertEqual([task["revision"] for task in self.command("list")], [2, 2])
+
+    def test_projects(self):
+        nested = self.a / "sub"
+        nested.mkdir()
+        sibling = self.root / "AB"
+        sibling.mkdir()
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(lambda _: self.command("register", "A", self.a), range(3)))
+        project = results[0]
+        self.assertEqual(results, [project] * 3)
+        self.assertEqual(self.command("projects"), [project])
+        self.assertEqual(self.command("resolve", nested), project)
+        self.assertIsNone(self.command("resolve", sibling))
+        self.command("register", "a", self.b, error="already registered")
+        self.command("register", "B", self.a, error="already registered")
+        self.command("create", json.dumps(dict(self.todo, project="B")), error="Unknown project")
+        self.assertEqual(self.command("projects"), [project])
+
+        child = self.command("register", "Nested", nested)
+        self.assertEqual(self.command("resolve", nested), child)
+        task = self.command("create", json.dumps(self.todo))
+        renamed = self.command("rename", project["id"], "New name")
+        self.assertEqual(renamed["id"], project["id"])
+        self.assertEqual(self.command("get", task["id"]), dict(task, project="New name"))
+        self.assertEqual(self.command("board")["projects"], [child, renamed])
+
+    def test_legacy_mapping_and_unverified_session(self):
+        self.register_projects()
+        task = self.command("create", json.dumps(self.todo))
+        with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
+            db.execute("DROP TABLE projects")
+        self.assertEqual(self.command("list"), [task])
+        self.command("register", "New", self.a, "--from-name", "A")
+        self.assertEqual(self.command("get", 1), dict(task, project="New"))
+        changed = self.command("update", 1, 1, json.dumps(dict(
+            status="doing", agent="Codex", progress="Mulai memeriksa",
+        )))
+        self.assertEqual(changed["terminal"], "")
+
+    def test_preview(self):
+        self.register_projects()
+        self.command("create", json.dumps(self.todo))
+        self.command("create", json.dumps(dict(self.todo, project="B")))
+        (self.a / "code.js").write_text("Satu\nDua")
+        (self.b / "code.js").write_text("Tiga")
+        (self.a / "outside.js").symlink_to(self.b / "code.js")
+        (self.a / "binary.js").write_bytes(b"\0")
+        (self.a / "large.md").write_bytes(b"x" * (1024 * 1024 + 1))
+
+        self.assertEqual(self.command("preview", 1, "code.js:2"), {
+            "path": str((self.a / "code.js").resolve()), "line": 2, "lines": ["Satu", "Dua"],
+        })
+        self.assertEqual(self.command("preview", 2, "code.js")["lines"], ["Tiga"])
+        for path in ("../B/code.js", str(self.b / "code.js"), "https://example.test/code.js"):
+            self.command("preview", 1, path, error="jalur" if ":" not in path else "valid")
+        self.command("preview", 1, "code.js:3", error="baris")
+        self.command("preview", 1, "code.js:0", error="valid")
+        self.command("preview", 1, "missing.js", error="missing.js")
+        self.command("preview", 1, "outside.js", error="outside.js")
+        self.command("preview", 1, "binary.js", error="biner")
+        self.command("preview", 1, "large.md", error="1 MiB")
+        self.command("preview", 1, ".env", error="Jalur")
+        self.command("preview", 1, "credentials.json", error="Jalur")
