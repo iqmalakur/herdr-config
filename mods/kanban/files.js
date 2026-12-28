@@ -4,14 +4,27 @@ import { button } from "./ui.js";
 
 const linkPattern = /\[([^\]\n]+)\]\(([^()\n]+)\)/g;
 
+export function plainFileText(text) {
+  return text.replace(linkPattern, "$1");
+}
+
 export function fileText(id, text, colors, open) {
-  const links = [...text.matchAll(linkPattern)];
-  if (!links.length) return div().child(text);
-  const row = h_flex().flex_wrap().gap_x(4);
+  if (!text.includes("](")) return div().child(text);
+  return v_flex().children(text.split(/\r?\n/).map((line, index) =>
+    fileLine(id + "-" + index, line, colors, open)));
+}
+
+function fileLine(id, text, colors, open) {
+  const row = h_flex().flex_wrap();
+  const appendWords = value => {
+    for (const word of value.match(/\S+\s*|\s+/g) ?? []) {
+      row.child(div().min_w(0).child(word));
+    }
+  };
+
   let start = 0;
-  for (const match of links) {
-    const before = text.slice(start, match.index).trim();
-    if (before) row.child(div().min_w(0).child(before));
+  for (const match of text.matchAll(linkPattern)) {
+    appendWords(text.slice(start, match.index));
     row.child(div().id(id + "-" + match.index).cursor_pointer().text_color(colors.accent)
       .underline().tooltip(match[2]).child(match[1])
       .on_click((_event, cx) => {
@@ -20,8 +33,7 @@ export function fileText(id, text, colors, open) {
       }));
     start = match.index + match[0].length;
   }
-  const after = text.slice(start).trim();
-  if (after) row.child(div().min_w(0).child(after));
+  appendWords(text.slice(start));
   return row;
 }
 

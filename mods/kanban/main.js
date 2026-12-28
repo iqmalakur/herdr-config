@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, VirtualListScrollHandle } from "gpui-base";
-import { fileText, previewPanel } from "./files.js";
+import { fileText, plainFileText, previewPanel } from "./files.js";
 import { button } from "./ui.js";
 import { currentSession, deliverContext, taskContext } from "./context.js";
 import {
@@ -35,10 +35,10 @@ function localTime(value) {
   return day.join("/") + " · " + pad(date.getHours()) + ":" + pad(date.getMinutes());
 }
 
-function card(task, selected, colors, select, open) {
+function card(task, selected, colors, select) {
   const [priority, tone] = priorities[task.priority];
-  const text = task.request || task.progress || task.next_step;
-  const summary = text.length > 160 && !text.includes("](") ? text.slice(0, 157) + "…" : text;
+  const text = plainFileText(task.request || task.progress || task.next_step);
+  const summary = text.length > 160 ? text.slice(0, 157) + "…" : text;
   return v_flex().id("task-" + task.id).flex_none().p(12).gap(6).rounded(8)
     .bg(selected ? colors.selected : colors.surface).border(1)
     .border_color(selected ? colors.accent : colors.border)
@@ -50,8 +50,7 @@ function card(task, selected, colors, select, open) {
       .child(div().cursor_pointer().flex_none().px(5).rounded(4).bg(colors.surface)
         .font_medium().text_color(colors[tone]).child(priority)))
     .child(div().cursor_pointer().font_semibold().text_size(14).child(task.title))
-    .child(div().cursor_pointer().text_color(task.request ? colors.blocked : colors.muted)
-      .child(fileText("card-" + task.id, summary, colors, open)))
+    .child(div().cursor_pointer().text_color(colors.muted).child(summary))
     .child(div().cursor_pointer().text_size(11).text_color(colors.dim)
       .child(localTime(task.updated_at)));
 }
@@ -276,9 +275,7 @@ export default class Kanban extends View {
   column([status, label, color], visible, colors) {
     const tasks = visible.filter(task => task.status === status);
     const list = v_flex().gap(10).pb(10).children(tasks.map(task =>
-      card(task, this.selected === task.id, colors,
-        (_event, cx) => this.select(task, cx),
-        (reference, cx) => this.openFile(task, reference, cx))));
+      card(task, this.selected === task.id, colors, (_event, cx) => this.select(task, cx))));
     return v_flex().flex_1().min_w(0).h_full().min_h(0).gap(10)
       .child(h_flex().flex_none().gap(7).items_center().h(32)
         .child(div().size(7).rounded(4).bg(colors[color]))
