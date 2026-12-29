@@ -2,6 +2,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
 import { fileText, plainFileText, previewPanel } from "./files.js";
 import { button } from "./ui.js";
+import { projectView } from "./project-view.js";
 import { currentSession, deliverContext, taskContext } from "./context.js";
 import {
   appHome, checking, closeOverlay, exec, notify, openOverlay, props, readTextFile,
@@ -33,13 +34,14 @@ function validCommand(argv) {
     && /^(?:\/|[A-Za-z]:[\\/]|\\\\).+/.test(argv[0] ?? "");
 }
 
-async function readSetup() {
+async function readSetup(name) {
   try {
     const state = JSON.parse(await readTextFile(appHome() + "/data/setup.json"));
-    const feature = state?.features?.kanban;
+    const feature = state?.features?.[name];
     if (state?.ready !== true || feature?.ready !== true || !validCommand(feature.python)) {
       return null;
     }
+    if (name === "projects") return feature;
     for (const tool of ["hc", "code"]) {
       if (tool in feature && !validCommand(feature[tool])) return null;
     }
@@ -119,6 +121,7 @@ function details(task, width, colors, close, open, context) {
 export default class Kanban extends View {
   init(_props, cx) {
     this.alert = props()?.alert;
+    this.showProjects = !this.alert && props()?.view === "projects";
     this.tasks = [];
     this.projects = [];
     this.projectId = null;
@@ -137,11 +140,12 @@ export default class Kanban extends View {
     this.loading = true;
     cx.spawn(async context => {
       try {
-        const setup = await readSetup();
+        const setup = await readSetup(this.showProjects ? "projects" : "kanban");
         if (JSON.stringify(this.setup) !== JSON.stringify(setup)) this.setup = setup;
         if (!this.setup) {
           this.tasks = [];
           this.projects = [];
+          this.projectId = null;
           this.selected = null;
           this.detailId = null;
           this.preview = null;
@@ -149,9 +153,13 @@ export default class Kanban extends View {
           return;
         }
         if (this.alert) return;
-        const board = await runTask(this.setup.python, "board");
-        this.tasks = board.tasks;
-        this.projects = board.projects;
+        if (this.showProjects) {
+          this.projects = await runTask(this.setup.python, "project-details");
+        } else {
+          const board = await runTask(this.setup.python, "board");
+          this.tasks = board.tasks;
+          this.projects = board.projects;
+        }
         this.error = false;
       } catch {
         this.error = true;
@@ -406,8 +414,9 @@ export default class Kanban extends View {
 
   render() {
     const colors = theme();
+    const title = this.showProjects ? "Projects" : "Kanban";
     if (!this.setup) {
-      const message = this.setup === null ? "Kanban belum aktif. Ikuti SETUP.md." : "Memeriksa setup…";
+      const message = this.setup === null ? title + " belum aktif. Ikuti SETUP.md." : "Memeriksa setup…";
       return v_flex().size_full().p(18).gap(12).bg(colors.background).text_color(colors.foreground)
         .child(div().child(message))
         .when(Boolean(props()?.overlay), el => el.child(
@@ -420,11 +429,16 @@ export default class Kanban extends View {
       .bg(colors.background).text_color(colors.foreground)
       .child(h_flex().flex_none().px(16).h(52).gap(12).items_center()
         .border_b(1).border_color(colors.border)
-        .child(div().text_size(17).font_semibold().child("Kanban"))
-        .child(this.projectFilter(colors))
+        .child(div().text_size(17).font_semibold().child(title))
+        .child(this.showProjects ? div().flex_1() : this.projectFilter(colors))
         .when(this.error, el => el.child(div().text_color(colors.blocked)
-          .child("Gagal membaca tugas. Mencoba lagi…")))
+          .child(this.showProjects ? "Gagal membaca proyek. Mencoba lagi…" : "Gagal membaca tugas. Mencoba lagi…")))
         .child(button("close", "Tutup", () => closeOverlay(props().overlay), colors)))
-      .child(this.workspace(colors));
+      .child(this.showProjects
+        ? projectView(this.projects, this.projectId, this.width, colors, (id, cx) => {
+          this.projectId = id;
+          cx.notify();
+        })
+        : this.workspace(colors));
   }
 }

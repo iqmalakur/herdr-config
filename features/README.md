@@ -1,8 +1,13 @@
 # Herdr features
 
-Use the directory containing this file as the active Herdr configuration.
+Use the parent of the `features` directory as the Herdr configuration root.
 Read the relevant guide before using a feature. Follow [SETUP.md](../SETUP.md)
 when the user requests setup. Setup works without an active feature.
+
+## Projects
+
+Before project work, follow [PROJECTS.md](PROJECTS.md) to check for an optional local brief.
+Use the same guide with `AGENTS.md` or `CLAUDE.md`. A brief lookup never creates a task.
 
 ## Kanban
 

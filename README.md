@@ -13,23 +13,27 @@ The layout and tab bar are based on Herdr App 0.1.21.
 
 The agent verifies the installation and saves the results in `data/setup.json`.
 It asks for permission before connecting the [feature index](features/README.md)
-to your global agent instructions. The board works without that connection.
+to global `AGENTS.md` or `CLAUDE.md` instructions. The board works without that connection.
 
 The [settings](settings.json) and [keyboard shortcuts](keys.json) are optional.
 Keep your own keymap if you use different shortcuts.
 
-## Set up Kanban
+## Projects and Kanban
 
-Kanban requires Python 3.9 or later with SQLite. The agent verifies the
+Both features require Python 3.9 or later with SQLite. The agent verifies the
 local command during setup. Context delivery needs `hc` and opening files
 in VS Code needs its CLI. Both are optional.
 
-Select the **Kanban** layout in Settings. The button appears when the base
-setup and Kanban are ready. If a tool moves, ask your agent to verify setup again.
+Select the **Kanban** layout in Settings. Each button appears when the base
+setup and its feature are ready. If a tool moves, ask your agent to verify setup again.
+
+Open **Projects** to see project names, root directories and optional local briefs.
+Ask your agent to register a project or update its brief. The [Projects guide](features/PROJECTS.md)
+explains how agents use the brief during ordinary work.
 
 The [Kanban guide](features/KANBAN.md) defines the task template, project mapping and status changes.
-The first registration creates `data/kanban.sqlite3`. Git ignores this database, including tasks and project paths.
-Ask your agent to register projects on each device when you request tracking.
+The first registration creates `data/kanban.sqlite3`. Git ignores this database.
+It stores tasks, project paths and briefs on the current device.
 
 ## Use the board
 

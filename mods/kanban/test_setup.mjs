@@ -10,7 +10,7 @@ const ready = {
 
 function fixture(name, props = {}) {
   const modules = name === "Tabs" ? ["../kanban-tabs/sidebar.js", "../kanban-tabs/main.js"]
-    : ["ui.js", "files.js", "main.js"];
+    : ["ui.js", "files.js", "project-view.js", "main.js"];
   const source = modules.map(path =>
     readFileSync(new URL(path, import.meta.url), "utf8")
       .replace(/^import [^;]+;$/gm, "")
@@ -57,6 +57,7 @@ function fixture(name, props = {}) {
     shared: () => null,
     appHome: () => "/app",
     closeOverlay() {},
+    openOverlay: spec => { state.overlay = spec; },
     notify() {},
     taskContext: card => card.title,
     readTextFile: async path => {
@@ -67,7 +68,11 @@ function fixture(name, props = {}) {
     },
     exec: async (command, args) => {
       commands.push([command, ...args]);
-      const result = args.at(-1) === "count" ? 1 : { projects: [], tasks: [task] };
+      const action = args.at(-1);
+      if (action === "project-details") {
+        return { code: 0, stdout: JSON.stringify([{ id: 1, name: "A", root: "/project" }]) };
+      }
+      const result = action === "count" ? 1 : { projects: [], tasks: [task] };
       return { code: 0, stdout: JSON.stringify(result) };
     },
   });
@@ -156,4 +161,38 @@ test("Direct alerts require setup and copy the latest task without hc", async ()
   assert.deepEqual(state.copies, ["Uji"]);
   assert.equal(state.commands.length, 1);
   assert.equal(state.commands[0].at(-1), "board");
+});
+
+test("Projects can open independently without polling tasks", async () => {
+  const tabs = fixture("Tabs");
+  const modal = fixture("Kanban", { view: "projects" });
+  const projects = { ready: true, python: ["/projects/python", "-B"] };
+  const state = JSON.stringify({ ready: true, features: { projects } });
+  await Promise.all([tabs.pending, modal.pending]);
+  tabs.view.rowWidth = 640;
+  await tabs.refresh(JSON.stringify(ready));
+  await modal.refresh(JSON.stringify(ready));
+  assert.equal(tabs.elements.has("projects"), false);
+  assert.equal(modal.elements.has("projects-view"), false);
+  assert.deepEqual(modal.commands, []);
+  const kanbanOnlyWidth = tabs.elements.get("tab-one").max_w;
+
+  await tabs.refresh(JSON.stringify({ ready: true, features: { ...ready.features, projects } }));
+  assert.equal(kanbanOnlyWidth - tabs.elements.get("tab-one").max_w, 86);
+  await tabs.refresh(state);
+  tabs.click("projects");
+  await modal.refresh(state);
+
+  assert.equal(tabs.overlay.props.view, "projects");
+  assert.equal(tabs.elements.has("kanban"), false);
+  assert.equal(tabs.commands.length, 2);
+  assert.equal(modal.elements.has("projects-view"), true);
+  assert.equal(modal.elements.has("kanban-board"), false);
+  assert.deepEqual(modal.commands, [["/projects/python", "-B", "/app/mods/kanban/tasks.py",
+    "project-details"]]);
+
+  await modal.refresh(null);
+  assert.equal(modal.elements.has("projects-view"), false);
+  assert.equal(modal.view.projects.length, 0);
+  assert.equal(modal.commands.length, 1);
 });

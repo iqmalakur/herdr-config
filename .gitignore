@@ -9,6 +9,7 @@
 !/features/
 /features/*
 !/features/KANBAN.md
+!/features/PROJECTS.md
 !/features/README.md
 
 # Add each custom layout, mod, or theme by name.

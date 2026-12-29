@@ -1,4 +1,4 @@
-"""Project names and roots for the local Kanban board."""
+"""Local project names, roots and optional agent briefs."""
 
 from pathlib import Path
 
@@ -32,6 +32,68 @@ def resolve(projects, path):
         if parent in by_root:
             return by_root[parent]
     return None
+
+
+def project_details(db, projects):
+    exists = db.execute(
+        """
+        SELECT 1
+        FROM sqlite_master
+        WHERE type = 'table' AND name = 'project_briefs'
+        """
+    ).fetchone()
+    details = []
+    for project in projects:
+        row = None
+        if exists:
+            row = db.execute(
+                """
+                SELECT brief, revision
+                FROM project_briefs
+                WHERE project_id = ?
+                """,
+                (project["id"],),
+            ).fetchone()
+        details.append(dict(project, brief=row["brief"] if row else None,
+                            revision=row["revision"] if row else 0))
+    return details
+
+
+def update_brief(db, project_id, revision, brief):
+    project = next((item for item in registry(db) if item["id"] == project_id), None)
+    if project is None:
+        raise ValueError("Project not found.")
+    if brief is not None:
+        brief = brief.strip()
+        if not brief or "\0" in brief:
+            raise ValueError("Expected a non-empty brief. Use clear-brief to remove it.")
+
+    current = project_details(db, [project])[0]
+    if current["revision"] != revision:
+        raise ValueError("Stale revision. Read the project brief again.")
+    if current["brief"] == brief:
+        return current
+
+    db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS project_briefs (
+            project_id INTEGER PRIMARY KEY REFERENCES projects(id),
+            brief TEXT,
+            revision INTEGER NOT NULL
+        )
+        """
+    )
+    db.execute(
+        """
+        INSERT INTO project_briefs (project_id, brief, revision)
+        VALUES (?, ?, ?)
+        ON CONFLICT(project_id) DO UPDATE
+        SET brief = excluded.brief,
+            revision = excluded.revision
+        """,
+        (project_id, brief, revision + 1),
+    )
+    return dict(project, brief=brief, revision=revision + 1)
 
 
 def project_name(value):

@@ -1,4 +1,4 @@
-"""Local task commands for Herdr agents."""
+"""Local task and project commands for Herdr agents."""
 
 import argparse
 import json
@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from preview import preview
-from projects import register, registry, rename, resolve
+from projects import project_details, register, registry, rename, resolve, update_brief
 
 
 DATABASE = Path(__file__).resolve().parents[2] / "data" / "kanban.sqlite3"
@@ -83,7 +83,7 @@ def read(command, task_id=None, path=None):
             raise ValueError(f"Task {task_id} not found.")
         if command == "board":
             return {"projects": [], "tasks": []}
-        if command == "resolve":
+        if command in ("resolve", "brief"):
             return resolve([], path)
         return 0 if command == "count" else []
 
@@ -92,6 +92,11 @@ def read(command, task_id=None, path=None):
         db.execute("BEGIN")
         if command == "projects":
             return registry(db)
+        if command == "project-details":
+            return project_details(db, registry(db))
+        if command == "brief":
+            project = resolve(registry(db), path)
+            return project_details(db, [project])[0] if project else None
         if command == "resolve":
             return resolve(registry(db), path)
         if command == "get":
@@ -181,6 +186,8 @@ def write(args):
     with closing(sqlite3.connect(DATABASE)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN IMMEDIATE")
+        if args.command in ("set-brief", "clear-brief"):
+            return update_brief(db, args.id, args.revision, getattr(args, "brief", None))
         initialize(db)
         if args.command == "register":
             return register(db, args.name, args.root, args.from_name)
@@ -243,6 +250,14 @@ def main():
     commands.add_parser("board")
     commands.add_parser("projects")
     commands.add_parser("resolve").add_argument("path")
+    commands.add_parser("project-details")
+    commands.add_parser("brief").add_argument("path")
+    for name in ("set-brief", "clear-brief"):
+        change_brief = commands.add_parser(name)
+        change_brief.add_argument("id", type=int)
+        change_brief.add_argument("revision", type=int)
+        if name == "set-brief":
+            change_brief.add_argument("brief")
     show = commands.add_parser("preview")
     show.add_argument("id", type=int)
     show.add_argument("path")
@@ -263,7 +278,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        if args.command in ("create", "update", "register", "rename"):
+        if args.command in ("create", "update", "register", "rename", "set-brief", "clear-brief"):
             result = write(args)
         else:
             result = read(args.command, getattr(args, "id", None), getattr(args, "path", None))

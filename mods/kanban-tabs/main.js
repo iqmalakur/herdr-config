@@ -60,17 +60,14 @@ function validCommand(argv) {
 async function readSetup() {
   try {
     const state = JSON.parse(await readTextFile(appHome() + "/data/setup.json"));
-    const feature = state?.features?.kanban;
-    if (state?.ready !== true || feature?.ready !== true || !validCommand(feature.python)) {
-      return null;
-    }
-    for (const tool of ["hc", "code"]) {
-      if (tool in feature && !validCommand(feature[tool])) return null;
-    }
-    return feature;
+    return state?.ready === true ? state.features : null;
   } catch {
     return null;
   }
+}
+
+function readyFeature(feature) {
+  return feature?.ready === true && validCommand(feature.python);
 }
 
 export default class Tabs extends View {
@@ -98,7 +95,11 @@ export default class Tabs extends View {
     this.countPending = true;
     cx.spawn(async context => {
       try {
-        this.setup = await readSetup();
+        const features = await readSetup();
+        this.projectsReady = readyFeature(features?.projects);
+        const kanban = features?.kanban;
+        this.setup = readyFeature(kanban) && ["hc", "code"].every(tool =>
+          !(tool in kanban) || validCommand(kanban[tool])) ? kanban : null;
         if (!this.setup) {
           this.reviewCount = undefined;
           return;
@@ -113,6 +114,22 @@ export default class Tabs extends View {
         context.notify();
       }
     });
+  }
+
+  projectsButton(colors, showLabel, width, stop) {
+    return h_flex().id("projects").h(28).w(width).flex_none().items_center()
+      .justify_center().gap(6).rounded(7).text_size(12.5).text_color(colors.muted)
+      .accessibility_label("Projects").tooltip("Projects").cursor_pointer()
+      .hover(style => style.bg(colors.hover)).on_mouse_down("left", stop)
+      .on_click(() => {
+        if (!this.projectsReady) return;
+        openOverlay({
+          mod: "kanban", kind: "dialog", modal: true, width: 0.7, height: 0.72,
+          props: { view: "projects" },
+        });
+      })
+      .child(svg("mods/workspace-chrome/folder.svg").size(14))
+      .when(showLabel, el => el.child("Projects"));
   }
 
   kanbanButton(colors, showLabel, width, stop) {
@@ -334,14 +351,17 @@ export default class Tabs extends View {
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
     const badgeWidth = this.reviewCount > 0 || this.reviewCount === null ? 30 : 0;
+    const projectsWidth = this.projectsReady ? 86 : 0;
     const panelWidths = (enabled.includes("files") ? 64 : 0) +
-      (enabled.includes("changes") ? 86 : 0) + (this.setup ? 86 + badgeWidth : 0);
+      (enabled.includes("changes") ? 86 : 0) + (this.setup ? 86 + badgeWidth : 0) + projectsWidth;
     const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32 +
-      (this.setup ? 32 + badgeWidth : 0);
+      (this.setup ? 32 + badgeWidth : 0) + (this.projectsReady ? 32 : 0);
     const panelLabels = tabRoom >= 110 + panelWidths;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
     const kanbanWidth = this.setup ? (panelLabels ? 86 : 32) + badgeWidth : 0;
-    const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : kanbanWidth);
+    const projectButtonWidth = this.projectsReady ? (panelLabels ? 86 : 32) : 0;
+    const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths
+      : kanbanWidth + projectButtonWidth);
     const narrowTab = tabWidth < 145;
 
     const stop = (_e, cx) => cx.stop_propagation();
@@ -458,6 +478,8 @@ export default class Tabs extends View {
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
         .when(Boolean(this.setup), el => el.child(this.kanbanButton(t, panelLabels, kanbanWidth, stop)))
+        .when(Boolean(this.projectsReady), el =>
+          el.child(this.projectsButton(t, panelLabels, projectButtonWidth, stop)))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))

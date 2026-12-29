@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-const source = ["ui.js", "files.js", "main.js"].map(name =>
+const source = ["ui.js", "files.js", "project-view.js", "main.js"].map(name =>
   readFileSync(new URL(name, import.meta.url), "utf8")
     .replace(/^import [^;]+;$/gm, "")
     .replace(/^export (default )?/gm, "")
@@ -161,4 +161,34 @@ test("A failed preview can be closed in narrow mode", () => {
   click("close-preview");
   assert.equal(view.selected, 2);
   assert.equal(view.preview, null);
+});
+
+test("Projects displays optional briefs as text and keeps selection on resize", () => {
+  const { view, elements, resize, click, render } = fixture();
+  view.showProjects = true;
+  view.projects = [];
+  render();
+  assert.equal(elements.has("empty-projects"), true);
+  const brief = "Gunakan Python lokal.\n[Catatan](notes.md)";
+  const root = "/work/" + "folder/".repeat(20);
+  view.projects = [
+    { id: 1, name: "A", root: "/a", brief: null },
+    { id: 2, name: "B", root, brief },
+  ];
+
+  resize(900);
+  assert.equal(elements.get("project-list").w, 240);
+  assert.equal(elements.get("project-brief").child, "Belum ada brief");
+  click("project-2");
+  const segments = elements.get("project-root").children;
+  assert.equal(segments.map(segment => segment.state.child).join(""), root);
+  assert.equal(elements.get("project-brief").child, brief);
+  assert.equal(elements.has("edit-file"), false);
+  assert.equal(elements.has("send-context"), false);
+  assert.equal(elements.has("kanban-board"), false);
+
+  resize(480);
+  assert.equal(elements.get("project-list").h, "35%");
+  assert.equal(elements.get("project-brief").child, brief);
+  assert.equal(view.projectId, 2);
 });

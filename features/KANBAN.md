@@ -44,6 +44,7 @@ kanban list
 
 ## Project mapping
 
+Projects and Kanban share the same registry. See [PROJECTS.md](PROJECTS.md) for optional briefs.
 Use the exact canonical name returned by `resolve`. The nearest registered
 ancestor wins for a subdirectory. Check the actual root for nested projects.
 Each root and name must be unique. Keep separate worktrees distinct.

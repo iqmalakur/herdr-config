@@ -147,6 +147,62 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.command("get", task["id"]), dict(task, project="New name"))
         self.assertEqual(self.command("board")["projects"], [child, renamed])
 
+    def test_optional_briefs(self):
+        self.assertIsNone(self.command("brief", self.a))
+        self.assertEqual(self.command("project-details"), [])
+        self.assertFalse((self.root / "data").exists())
+        self.register_projects()
+        task = self.command("create", json.dumps(self.todo))
+        board = self.command("board")
+        database = self.root / "data" / "kanban.sqlite3"
+        before = database.read_bytes()
+        project = self.command("resolve", self.a)
+
+        self.assertEqual(self.command("brief", self.a), dict(project, brief=None, revision=0))
+        self.assertEqual(database.read_bytes(), before)
+        self.command("set-brief", 99, 0, "Unknown", error="Project not found")
+        self.command("set-brief", 1, 0, "  ", error="non-empty")
+        text = "Gunakan Python lokal.\nPeriksa konfigurasi α."
+        created = self.command("set-brief", 1, 0, text)
+
+        self.assertEqual(created, dict(project, brief=text, revision=1))
+        self.assertEqual(self.command("project-details")[0], created)
+        self.assertEqual(self.command("board"), board)
+        self.assertEqual(self.command("projects"), board["projects"])
+        self.assertEqual(self.command("resolve", self.a), project)
+        self.assertEqual(self.command("get", task["id"]), task)
+        self.assertEqual(self.command("count"), 0)
+
+        updated = self.command("set-brief", 1, 1, "Preferensi baru")
+        self.command("clear-brief", 1, 1, error="Stale revision")
+        self.assertEqual(self.command("brief", self.a), updated)
+        cleared = self.command("clear-brief", 1, 2)
+        self.command("set-brief", 1, 0, "Lama", error="Stale revision")
+
+        self.assertEqual(cleared, dict(project, brief=None, revision=3))
+        self.assertEqual(self.command("brief", self.a), cleared)
+
+    def test_project_brief_isolation(self):
+        self.register_projects()
+        nested = self.a / "Nested folder"
+        nested.mkdir()
+        sibling = self.root / "AB"
+        sibling.mkdir()
+        parent = self.command("set-brief", 1, 0, "Parent")
+
+        self.assertEqual(self.command("brief", nested), parent)
+        self.assertIsNone(self.command("brief", sibling))
+        self.assertIsNone(self.command("brief", self.b)["brief"])
+
+        child = self.command("register", "Nested", nested)
+        self.assertIsNone(self.command("brief", nested)["brief"])
+        brief = self.command("set-brief", child["id"], 0, "Child")
+        renamed = self.command("rename", 1, "New name")
+
+        self.assertEqual(self.command("brief", nested), brief)
+        self.assertEqual(self.command("brief", self.a), dict(renamed, brief="Parent", revision=1))
+        self.assertEqual(self.command("list"), [])
+
     def test_legacy_mapping_and_terminal(self):
         self.register_projects()
         task = self.command("create", json.dumps(self.todo))

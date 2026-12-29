@@ -23,25 +23,27 @@ If a terminal path cannot resolve locally, use the copy fallback.
 4. Copy this guide and the feature index into the active configuration.
 5. Keep existing settings, shortcuts, project mappings and task history.
 
-For Kanban, install `features/KANBAN.md`, `layouts/kanban.json` and both
-custom mod folders, `mods/kanban` and `mods/kanban-tabs`.
+For Projects or Kanban, install both feature guides, `layouts/kanban.json`
+and the custom mod folders `mods/kanban` and `mods/kanban-tabs`.
 Copy only tracked files. Leave generated files and shipped mods to Herdr.
 For upgrades, verify the existing installation and save its state before
 installing the new mod code. For fresh installs, verify the installed files first.
 
-## Verify Kanban
+## Verify Projects and Kanban
 
 Run these checks from the active configuration directory. Resolve each tool
 once using the local shell. Pass paths and arguments separately.
 
 1. Verify Python 3.9 or later with `import sqlite3`.
 2. Run `herdr-app check mods/kanban` and `herdr-app check mods/kanban-tabs`.
-3. Run the verified Python command with `mods/kanban/tasks.py board` and then `count`.
-4. Confirm that the board returns projects and tasks and the count is an integer.
-5. Check `hc send --help` for `--if idle` and `--json` without sending a message.
-6. Check the VS Code launcher with `--version` and verify support for `--goto`.
+3. For Projects, run the verified Python command with `mods/kanban/tasks.py project-details`.
+4. Confirm that it returns a list of projects, including any optional briefs.
+5. For Kanban, run the verified Python command with `mods/kanban/tasks.py board` and then `count`.
+6. Confirm that the board returns projects and tasks and the count is an integer.
+7. Check `hc send --help` for `--if idle` and `--json` without sending a message.
+8. Check the VS Code launcher with `--version` and verify support for `--goto`.
 
-An empty board is valid. Register a project only when requested tracking needs it.
+An empty project list or board is valid. Register projects on request or when tracking needs them.
 Use an absolute native executable path for each tool. Include fixed arguments
 in order. On Windows, prefer a native Python executable over a shell alias.
 Use a VS Code launcher that runs directly through Herdr. On Windows, avoid batch files.
@@ -58,6 +60,10 @@ Use UTF-8 JSON. This example shows a complete Linux installation.
 {
   "ready": true,
   "features": {
+    "projects": {
+      "ready": true,
+      "python": ["/usr/bin/python3", "-B"]
+    },
     "kanban": {
       "ready": true,
       "python": ["/usr/bin/python3", "-B"],
@@ -71,7 +77,7 @@ Use UTF-8 JSON. This example shows a complete Linux installation.
 Set the top-level `ready` flag after verifying the base installation.
 Set each feature's `ready` flag only after its required checks pass.
 Use `false` for incomplete setup. Keep other feature entries intact.
-For Kanban, include the verified Python command with `-B`.
+For Projects and Kanban, include the verified Python command with `-B` in each active entry.
 Store each command as an array with the executable first.
 Use the actual device paths. On Windows, escape backslashes in JSON.
 For example, a Python command can be `["C:\\Python312\\python.exe", "-B"]`.
@@ -90,15 +96,17 @@ and refresh it with their existing timers.
 
 ## Verify activation
 
-Select the **Kanban** layout for the board. Check the button beside
-**Files** and **Changes**. Allow five seconds for a visible tab bar to refresh.
-Open the board and check the project filter and task count.
+Select the **Kanban** layout. Check the active buttons beside **Files** and **Changes**.
+Allow five seconds for a visible tab bar to refresh.
+For Projects, check the project names, root directories and optional briefs.
+For Kanban, check the project filter and task count.
 Confirm that missing optional tools have the expected fallback.
 Report the active features, missing tools, changes and checks skipped.
 
 ## Connect global agent instructions
 
-Identify the user's global agent instructions and show the exact proposed change.
+Identify the user's global agent instructions, such as `~/.codex/AGENTS.md`
+or `~/.claude/CLAUDE.md`. Show the exact proposed change for each file.
 Use one reference to the installed feature index. For the default location, use this line.
 
 > Read and follow `~/.config/herdr-app/features/README.md` before starting work.
