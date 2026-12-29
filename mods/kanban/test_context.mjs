@@ -17,25 +17,41 @@ test("Send only to the original idle agent and offer copying only on refusal", a
   const task = { id: 1, project: "A", title: "Uji", goal: "Periksa hasil" };
   const board = { projects: [{ name: "A", root: "/project" }], tasks: [task] };
   const sends = [], alerts = [], notices = [];
+  const resolutions = [];
+  let project = board.projects[0];
+  let wsl;
+  let platform = "macos";
+  let moveAfterResolve = false;
   let result = { code: 0, stdout: '{"turn":3,"started":true}' };
   const Kanban = runInNewContext(source + "\nKanban", {
     View: class {},
     agents: () => [agent],
     panes: () => [pane],
     spaces: () => [{ id: "s1", tabs: [{ id: "tab1" }] }],
-    home: () => "/home",
+    settings: () => ({ wsl }),
+    window: () => ({ platform }),
     appHome: () => "/app",
     props: () => ({ overlay: "board" }),
     closeOverlay: () => {},
     openOverlay: spec => alerts.push(spec.props.alert),
     notify: notice => notices.push(notice),
-    exec: async (command, args) => {
-      if (args[2] === "board") return { code: 0, stdout: JSON.stringify(board) };
+    exec: async (command, args, options) => {
+      if (command === "/tools/python") {
+        assert.deepEqual([...args.slice(0, 2)], ["-B", "/app/mods/kanban/tasks.py"]);
+        if (args[2] === "board") return { code: 0, stdout: JSON.stringify(board) };
+        assert.equal(args[2], "resolve");
+        resolutions.push(args[4]);
+        if (moveAfterResolve) pane.cwd = "/other";
+        return { code: 0, stdout: JSON.stringify(project) };
+      }
+      assert.equal(command, "/tools/hc");
+      assert.equal(options.timeout, 90000);
       sends.push([...args]);
       return result;
     },
   });
   const view = new Kanban();
+  view.setup = { python: ["/tools/python", "-B"], hc: ["/tools/hc"] };
   view.origin = origin;
   view.selected = task.id;
   let pending;
@@ -83,4 +99,41 @@ test("Send only to the original idle agent and offer copying only on refusal", a
   assert.equal(sends.length, 4);
   assert.equal(alerts.length, 3);
   assert.equal(notices.at(-1).level, "warning");
+
+  result = { code: 0, stdout: '{"turn":4}' };
+  platform = "windows";
+  pane.cwd = "C:\\Projects\\A Folder\\src";
+  click();
+  await pending;
+
+  assert.equal(resolutions.at(-1), pane.cwd);
+  assert.equal(sends.length, 5);
+
+  project = { name: "Nested" };
+  click();
+  await pending;
+  project = board.projects[0];
+  moveAfterResolve = true;
+  click();
+  await pending;
+  moveAfterResolve = false;
+  wsl = "Ubuntu";
+  click();
+  await pending;
+
+  assert.equal(sends.length, 5);
+  assert.equal(alerts.length, 6);
+
+  wsl = undefined;
+  click();
+  await pending;
+
+  assert.equal(sends.length, 5);
+  assert.equal(alerts.length, 7);
+  view.setup.hc = undefined;
+  click();
+  await pending;
+
+  assert.equal(sends.length, 5);
+  assert.match(alerts.at(-1).reason, /hc/);
 });

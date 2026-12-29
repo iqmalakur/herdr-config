@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -120,7 +121,7 @@ class Tasks(unittest.TestCase):
         self.assertEqual([task["revision"] for task in self.command("list")], [2, 2])
 
     def test_projects(self):
-        nested = self.a / "sub"
+        nested = self.a / "sub folder"
         nested.mkdir()
         sibling = self.root / "AB"
         sibling.mkdir()
@@ -130,6 +131,8 @@ class Tasks(unittest.TestCase):
         self.assertEqual(results, [project] * 3)
         self.assertEqual(self.command("projects"), [project])
         self.assertEqual(self.command("resolve", nested), project)
+        if os.name == "nt":
+            self.assertEqual(self.command("resolve", str(nested).swapcase()), project)
         self.assertIsNone(self.command("resolve", sibling))
         self.command("register", "a", self.b, error="already registered")
         self.command("register", "B", self.a, error="already registered")
@@ -170,7 +173,8 @@ class Tasks(unittest.TestCase):
         self.command("create", json.dumps(dict(self.todo, project="B")))
         (self.a / "code.js").write_text("Satu\nDua")
         (self.b / "code.js").write_text("Tiga")
-        (self.a / "outside.js").symlink_to(self.b / "code.js")
+        (self.a / "sub folder").mkdir()
+        (self.a / "sub folder" / "α.js").write_bytes("Satu\r\nDua".encode("utf-8"))
         (self.a / "binary.js").write_bytes(b"\0")
         (self.a / "large.md").write_bytes(b"x" * (1024 * 1024 + 1))
 
@@ -178,13 +182,43 @@ class Tasks(unittest.TestCase):
             "path": str((self.a / "code.js").resolve()), "line": 2, "lines": ["Satu", "Dua"],
         })
         self.assertEqual(self.command("preview", 2, "code.js")["lines"], ["Tiga"])
-        for path in ("../B/code.js", str(self.b / "code.js"), "https://example.test/code.js"):
-            self.command("preview", 1, path, error="jalur" if ":" not in path else "valid")
+        preview = self.command("preview", 1, "sub folder/α.js:2")
+        self.assertEqual(preview["line"], 2)
+        self.assertEqual(preview["lines"], ["Satu", "Dua"])
+        self.command("preview", 1, "../B/code.js", error="relatif")
+        self.command("preview", 1, "..\\B\\code.js", error="relatif")
+        self.command("preview", 1, "C:/B/code.js", error="valid")
+        self.command("preview", 1, "https://example.test/code.js", error="valid")
         self.command("preview", 1, "code.js:3", error="baris")
         self.command("preview", 1, "code.js:0", error="valid")
         self.command("preview", 1, "missing.js", error="missing.js")
-        self.command("preview", 1, "outside.js", error="outside.js")
         self.command("preview", 1, "binary.js", error="biner")
         self.command("preview", 1, "large.md", error="1 MiB")
         self.command("preview", 1, ".env", error="Jalur")
         self.command("preview", 1, "credentials.json", error="Jalur")
+
+    def test_preview_rejects_links(self):
+        self.register_projects()
+        self.command("create", json.dumps(self.todo))
+        (self.b / "code.js").write_text("Tiga")
+        try:
+            (self.a / "outside.js").symlink_to(self.b / "code.js")
+            (self.a / "outside").symlink_to(self.b, target_is_directory=True)
+        except OSError as error:
+            if os.name == "nt" and error.winerror == 1314:
+                self.skipTest("Windows symlink permission unavailable")
+            raise
+
+        self.command("preview", 1, "outside.js", error="outside.js")
+        self.command("preview", 1, "outside/code.js", error="outside")
+
+    @unittest.skipUnless(os.name == "nt", "Windows junctions require native Windows")
+    def test_preview_rejects_windows_junction(self):
+        self.register_projects()
+        self.command("create", json.dumps(self.todo))
+        (self.b / "code.js").write_text("Tiga")
+        junction = self.a / "junction"
+        subprocess.run(["cmd.exe", "/c", "mklink", "/J", junction, self.b], check=True)
+        self.addCleanup(junction.rmdir)
+
+        self.command("preview", 1, "junction/code.js", error="junction")

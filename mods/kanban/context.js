@@ -1,6 +1,6 @@
-import { agents, exec, home, panes, spaces } from "herdr";
+import { agents, exec, panes, settings, spaces, window } from "herdr";
 
-export function currentSession(task, projects, origin) {
+export function currentSession(origin) {
   if (!origin?.terminal) return { reason: "Sesi asal tidak tersedia." };
   const address = origin.terminal;
   const agent = agents().find(item => item.address === address);
@@ -16,11 +16,11 @@ export function currentSession(task, projects, origin) {
   if (!pane?.cwd || !space || space.machine || !space.tabs.some(tab => tab.id === agent.tab)) {
     return { reason: "Space atau tab sesi tidak dapat diverifikasi." };
   }
-  const project = projects.filter(item =>
-    pane.cwd === item.root || pane.cwd.startsWith(item.root + "/")
-  ).sort((first, second) => second.root.length - first.root.length)[0];
-  if (project?.name !== task.project) {
-    return { reason: "Direktori sesi tidak cocok dengan proyek ini." };
+  const nativePath = window()?.platform === "windows"
+    ? /^[A-Za-z]:[\\/]/.test(pane.cwd)
+    : pane.cwd.startsWith("/");
+  if (settings().wsl || !nativePath) {
+    return { reason: "Direktori sesi tidak dapat diverifikasi di perangkat ini." };
   }
 
   const name = agent.program?.name || agent.app;
@@ -29,7 +29,7 @@ export function currentSession(task, projects, origin) {
     return { reason: "Agent belum siap menerima pesan." };
   }
   const target = [agent.space_name, "Tab " + agent.tab_name, name, agent.address].join(" · ");
-  return { target, address: agent.address };
+  return { target, address: agent.address, cwd: pane.cwd };
 }
 
 export function taskContext(task) {
@@ -45,9 +45,9 @@ export function taskContext(task) {
     .map(([label, value]) => label + ": " + value)].join("\n");
 }
 
-export async function deliverContext(task, address) {
-  const result = await exec(home() + "/.local/bin/hc", [
-    "send", "--if", "idle", "--json", address, taskContext(task),
+export async function deliverContext([command, ...args], task, address) {
+  const result = await exec(command, [
+    ...args, "send", "--if", "idle", "--json", address, taskContext(task),
   ], { timeout: 90000 });
 
   if (result.code === 0) {

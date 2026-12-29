@@ -27,10 +27,10 @@ def resolve(projects, path):
     folder = Path(path).expanduser().resolve(strict=True)
     if not folder.is_dir():
         raise ValueError("Expected a project directory.")
-    by_root = {project["root"]: project for project in projects}
+    by_root = {Path(project["root"]): project for project in projects}
     for parent in (folder, *folder.parents):
-        if str(parent) in by_root:
-            return by_root[str(parent)]
+        if parent in by_root:
+            return by_root[parent]
     return None
 
 
@@ -49,9 +49,10 @@ def register(db, name, root, previous=None):
     root = str(path.resolve(strict=True))
     projects = registry(db)
     for project in projects:
-        if project["root"] == root and project["name"] == name:
+        same_root = Path(project["root"]) == Path(root)
+        if same_root and project["name"] == name:
             return project
-        if project["root"] == root or project["name"].casefold() == name.casefold():
+        if same_root or project["name"].casefold() == name.casefold():
             raise ValueError("Project name or root already registered.")
         if previous and project["name"] == previous:
             raise ValueError("Cannot reassign a registered project.")

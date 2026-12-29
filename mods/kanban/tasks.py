@@ -3,6 +3,7 @@
 import argparse
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -266,7 +267,8 @@ def main():
             result = write(args)
         else:
             result = read(args.command, getattr(args, "id", None), getattr(args, "path", None))
-        print(json.dumps(result))
+        # Herdr reads UTF-8 even when the Windows console uses a different code page.
+        sys.stdout.buffer.write((json.dumps(result) + "\n").encode("utf-8"))
     except (ValueError, OSError, sqlite3.Error) as error:
         parser.exit(1, f"{error}\n")
 

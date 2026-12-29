@@ -7,55 +7,29 @@ You can review progress and send task context from the board.
 
 ## Install
 
-Launch Herdr once to create its configuration directory and built-in mods.
-This layout and its tab bar are based on Herdr App 0.1.21.
-The examples use `~/.config/herdr-app`. Substitute your Herdr configuration directory if it differs.
+Launch Herdr once. Open this checkout with your local agent and ask it to
+follow [SETUP.md](SETUP.md). The guide covers macOS, Linux and native Windows.
+The layout and tab bar are based on Herdr App 0.1.21.
 
-From a separate checkout, copy the custom layout, mods and agent guide.
-Back up any existing files with the same names first.
-
-```sh
-mkdir -p ~/.config/herdr-app/layouts ~/.config/herdr-app/mods ~/.config/herdr-app/features
-cp layouts/kanban.json ~/.config/herdr-app/layouts/
-cp -R mods/kanban mods/kanban-tabs ~/.config/herdr-app/mods/
-cp features/KANBAN.md ~/.config/herdr-app/features/
-```
+The agent verifies the installation and saves the results in `data/setup.json`.
+It asks for permission before connecting the [feature index](features/README.md)
+to your global agent instructions. The board works without that connection.
 
 The [settings](settings.json) and [keyboard shortcuts](keys.json) are optional.
-Review the `Cmd` bindings before copying them. Keep your own keymap if you use different shortcuts.
-
-With Herdr running, select the **Kanban** layout in Settings or run this command.
-
-```sh
-herdr-app do layout.switch '{"name":"kanban"}'
-```
+Keep your own keymap if you use different shortcuts.
 
 ## Set up Kanban
 
-The mods use these executable paths. If your tools are installed elsewhere, update the paths in the linked files.
+Kanban requires Python 3.9 or later with SQLite. The agent verifies the
+local command during setup. Context delivery needs `hc` and opening files
+in VS Code needs its CLI. Both are optional.
 
-| Feature | Executable | Configuration |
-| --- | --- | --- |
-| Board, task count and file preview | `/usr/bin/python3` with SQLite | [Kanban](mods/kanban/main.js) and [tab bar](mods/kanban-tabs/main.js) |
-| Send context to an agent | `~/.local/bin/hc` | [Session delivery](mods/kanban/context.js) |
-| Open a file in VS Code | `/usr/local/bin/code` | [Kanban](mods/kanban/main.js) |
-
-Register each project once with a unique name and an absolute root directory.
-This example registers the Herdr configuration itself.
-
-```sh
-cd ~/.config/herdr-app
-python3 -B mods/kanban/tasks.py register "Herdr Config" "$PWD"
-python3 -B mods/kanban/tasks.py projects
-```
-
-Add this line to your global agent instructions, such as `~/.codex/AGENTS.md`.
-
-> Read and follow `~/.config/herdr-app/features/KANBAN.md` before starting work.
+Select the **Kanban** layout in Settings. The button appears when the base
+setup and Kanban are ready. If a tool moves, ask your agent to verify setup again.
 
 The [Kanban guide](features/KANBAN.md) defines the task template, project mapping and status changes.
 The first registration creates `data/kanban.sqlite3`. Git ignores this database, including tasks and project paths.
-Register your projects again on each new machine.
+Ask your agent to register projects on each device when you request tracking.
 
 ## Use the board
 
@@ -82,7 +56,7 @@ Run these commands from the config directory. The JavaScript tests require Node.
 herdr-app check mods/kanban
 herdr-app check mods/kanban-tabs
 python3 -B -m unittest discover -s mods/kanban
-node --test mods/kanban/test_context.mjs mods/kanban/test_layout.mjs
+node --test mods/kanban/test_context.mjs mods/kanban/test_layout.mjs mods/kanban/test_setup.mjs
 ```
 
 See [AGENTS.local.md](AGENTS.local.md) for repository rules. Git ignores Herdr's generated files, runtime state and built-in mods.

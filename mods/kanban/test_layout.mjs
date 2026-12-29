@@ -60,6 +60,7 @@ function fixture(zoom = 1) {
   });
   const view = new Kanban();
   view.init({}, cx);
+  view.setup = { python: ["/python", "-B"], code: ["/code"] };
   view.projects = [{ id: 1, name: "A" }];
   view.tasks = ["todo", "doing", "review", "done"].map((status, index) => ({
     id: index + 1, project: "A", status, priority: "low", title: "Uji",
@@ -116,6 +117,10 @@ test("Switch detail and preview between layouts without losing selection", () =>
   view.preview = file;
   render();
   const scroll = elements.get("file-preview").track_scroll;
+  assert.equal(elements.has("edit-file"), true);
+  delete view.setup.code;
+  render();
+  assert.equal(elements.has("edit-file"), false);
   assert.equal(elements.get("detail-sidebar").w, 390);
   assert.ok(elements.get("detail-sidebar").transition);
   assert.equal(elements.get("preview-panel").h, "42%");

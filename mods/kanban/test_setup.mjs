@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+
+const ready = {
+  ready: true,
+  features: { kanban: { ready: true, python: ["/tools/python", "-B"] } },
+};
+
+function fixture(name, props = {}) {
+  const modules = name === "Tabs" ? ["../kanban-tabs/sidebar.js", "../kanban-tabs/main.js"]
+    : ["ui.js", "files.js", "main.js"];
+  const source = modules.map(path =>
+    readFileSync(new URL(path, import.meta.url), "utf8")
+      .replace(/^import [^;]+;$/gm, "")
+      .replace(/^export (default )?/gm, "")
+  ).join("\n");
+  const elements = new Map();
+  const commands = [];
+  const copies = [];
+  const state = { text: null, reads: 0, commands, elements, copies };
+  const task = {
+    id: 1, title: "Uji", project: "A", status: "todo", priority: "low",
+    next_step: "Tinjau", updated_at: "2026-12-29",
+  };
+
+  function element() {
+    const node = new Proxy({}, {
+      get(target, method) {
+        return (...args) => {
+          if (method === "when" && args[0]) args[1](node);
+          if (method === "id") elements.set(args[0], target);
+          target[method] = args[0];
+          return node;
+        };
+      },
+    });
+    return node;
+  }
+
+  const ViewClass = runInNewContext(source + "\n" + name, {
+    View: class {},
+    div: element, h_flex: element, v_flex: element, svg: element,
+    PathBuilder: { fill: element },
+    ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
+    VirtualListScrollHandle: { new: () => ({}) },
+    checking: () => false,
+    props: () => props,
+    theme: () => ({}),
+    settings: () => ({ zoom: 1 }),
+    window: () => ({ visible: true, platform: "linux" }),
+    spaces: () => [{ active: true, tabs: [{ id: "one", active: true }] }],
+    panes: () => [],
+    layout: () => ({}),
+    layoutOptions: () => ({}),
+    shared: () => null,
+    appHome: () => "/app",
+    closeOverlay() {},
+    notify() {},
+    taskContext: card => card.title,
+    readTextFile: async path => {
+      assert.equal(path, "/app/data/setup.json");
+      state.reads++;
+      if (state.text instanceof Error) throw state.text;
+      return state.text;
+    },
+    exec: async (command, args) => {
+      commands.push([command, ...args]);
+      const result = args.at(-1) === "count" ? 1 : { projects: [], tasks: [task] };
+      return { code: 0, stdout: JSON.stringify(result) };
+    },
+  });
+  const view = new ViewClass();
+  const cx = {
+    timer: { every(_delay, tick) { state.tick = () => tick(cx); }, after() {} },
+    notify() {},
+    write_to_clipboard: text => copies.push(text),
+    spawn(action) { state.pending = action(cx); },
+  };
+  view.init({}, cx);
+  state.view = view;
+  state.render = () => {
+    elements.clear();
+    view.render(cx);
+  };
+  state.refresh = async text => {
+    state.text = text;
+    state.tick();
+    await state.pending;
+    state.render();
+  };
+  state.click = id => elements.get(id).on_click({}, cx);
+  return state;
+}
+
+for (const name of ["Tabs", "Kanban"]) {
+  test(name + " skips inactive setup and refreshes without restarting", async () => {
+    const state = fixture(name);
+    const id = name === "Tabs" ? "kanban" : "kanban-board";
+    await state.pending;
+    state.render();
+    assert.equal(state.elements.has(id), false);
+    const invalid = [
+      new Error("Unreadable"), "{", "null", "{}",
+      JSON.stringify({ ...ready, ready: false }),
+      ...[{ ready: false }, { python: [] }, { python: ["python"] }, { hc: "hc" }]
+        .map(changes => JSON.stringify({
+          ready: true, features: { kanban: { ...ready.features.kanban, ...changes } },
+        })),
+    ];
+
+    for (const text of invalid) {
+      await state.refresh(text);
+      assert.equal(state.elements.has(id), false);
+      assert.equal(state.commands.length, 0);
+    }
+
+    state.view.rowWidth = 640;
+    state.render();
+    const inactiveWidth = state.elements.get("tab-one")?.max_w;
+    await state.refresh(JSON.stringify(ready));
+
+    assert.equal(state.elements.has(id), true);
+    const action = name === "Tabs" ? "count" : "board";
+    assert.deepEqual(state.commands, [["/tools/python", "-B", "/app/mods/kanban/tasks.py", action]]);
+    if (name === "Tabs") {
+      assert.equal(inactiveWidth - state.elements.get("tab-one").max_w, 116);
+    } else {
+      const reads = state.reads;
+      state.click("task-1");
+      state.render();
+      assert.equal(state.view.selected, 1);
+      assert.equal(state.reads, reads);
+      assert.equal(state.commands.length, 1);
+    }
+
+    await state.refresh(null);
+    assert.equal(state.elements.has(id), false);
+    assert.equal(state.commands.length, 1);
+    assert.equal(state.elements.get("tab-one")?.max_w, inactiveWidth);
+    assert.equal(state.view.selected, name === "Tabs" ? "one" : null);
+  });
+}
+
+test("Direct alerts require setup and copy the latest task without hc", async () => {
+  const state = fixture("Kanban", { alert: { taskId: 1, reason: "hc" }, overlay: "alert" });
+  await state.pending;
+  state.render();
+  assert.equal(state.elements.has("copy-context"), false);
+
+  await state.refresh(JSON.stringify(ready));
+  state.click("copy-context");
+  await state.pending;
+
+  assert.deepEqual(state.copies, ["Uji"]);
+  assert.equal(state.commands.length, 1);
+  assert.equal(state.commands[0].at(-1), "board");
+});

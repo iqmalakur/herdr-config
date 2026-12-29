@@ -28,6 +28,25 @@ def preview(root, reference):
     if path.suffix.lower() not in TEXT_TYPES:
         raise ValueError("Jenis file tidak didukung.")
 
+    if os.name == "nt":
+        data = read_windows(Path(root) / path)
+    else:
+        data = read_posix(root, path)
+    if len(data) > MAX_BYTES:
+        raise ValueError("Ukuran file melebihi 1 MiB.")
+    if b"\0" in data:
+        raise ValueError("File biner tidak dapat ditampilkan.")
+    try:
+        lines = data.decode("utf-8-sig").replace("\r\n", "\n").split("\n")
+    except UnicodeDecodeError:
+        raise ValueError("File bukan teks UTF-8.") from None
+    line = int(match[2]) if match[2] else None
+    if line and line > len(lines):
+        raise ValueError("Nomor baris tidak ditemukan.")
+    return {"path": str(Path(root) / path), "line": line, "lines": lines}
+
+
+def read_posix(root, path):
     # Open each component relative to its parent without following symlinks.
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     parent = os.open(root, flags)
@@ -42,16 +61,36 @@ def preview(root, reference):
     with os.fdopen(handle, "rb") as stream:
         if not stat.S_ISREG(os.fstat(handle).st_mode):
             raise ValueError("Hanya file biasa yang dapat ditampilkan.")
-        data = stream.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise ValueError("Ukuran file melebihi 1 MiB.")
-    if b"\0" in data:
-        raise ValueError("File biner tidak dapat ditampilkan.")
-    try:
-        lines = data.decode("utf-8-sig").split("\n")
-    except UnicodeDecodeError:
-        raise ValueError("File bukan teks UTF-8.") from None
-    line = int(match[2]) if match[2] else None
-    if line and line > len(lines):
-        raise ValueError("Nomor baris tidak ditemukan.")
-    return {"path": str(Path(root) / path), "line": line, "lines": lines}
+        return stream.read(MAX_BYTES + 1)
+
+
+def read_windows(path):
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    if not path.is_absolute() or path.is_reserved():
+        raise ValueError("Jalur ini tidak dapat ditampilkan.")
+    for component in (*reversed(path.parents), path):
+        if component.name.endswith((" ", ".")):
+            raise ValueError("Jalur ini tidak dapat ditampilkan.")
+        info = component.lstat()
+        if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError(f"Jalur ini tidak dapat ditampilkan: {component.name}")
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("Hanya file biasa yang dapat ditampilkan.")
+
+    # Verify the open handle before reading in case a directory changed after lstat.
+    with path.open("rb") as stream:
+        final_path = ctypes.windll.kernel32.GetFinalPathNameByHandleW
+        final_path.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+        target = ctypes.create_unicode_buffer(32768)
+        length = final_path(msvcrt.get_osfhandle(stream.fileno()), target, len(target), 0)
+        if not 0 < length < len(target):
+            raise OSError("Tidak dapat memverifikasi jalur file.")
+        expected = "\\\\?\\" + str(path)
+        if str(path).startswith("\\\\"):
+            expected = "\\\\?\\UNC\\" + str(path)[2:]
+        if target.value != expected:
+            raise ValueError("Jalur file berubah.")
+        return stream.read(MAX_BYTES + 1)

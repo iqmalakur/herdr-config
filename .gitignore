@@ -2,12 +2,14 @@
 /*
 !/.gitignore
 !/README.md
+!/SETUP.md
 !/AGENTS.local.md
 !/settings.json
 !/keys.json
 !/features/
 /features/*
 !/features/KANBAN.md
+!/features/README.md
 
 # Add each custom layout, mod, or theme by name.
 !/layouts/

@@ -41,7 +41,7 @@ export function previewPanel(file, colors, scroll, close, edit, overlay) {
   const id = "file-preview";
   const header = h_flex().flex_none().flex_wrap().items_center().gap(6).p(10)
     .child(div().flex_1().min_w(0).truncate().child(file.reference))
-    .when(Boolean(file.lines), el =>
+    .when(Boolean(file.lines && edit), el =>
       el.child(button("edit-file", "Buka di VS Code", edit, colors)))
     .child(button("close-preview", "Tutup preview", close, colors));
   const panel = v_flex().id("preview-panel").min_h(0).flex_none().bg(colors.surface)

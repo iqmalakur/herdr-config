@@ -16,6 +16,13 @@ If the user only asks to create a task, record it as `todo` and stop there.
 
 The board is read-only for the user. Use the local command below.
 
+Read `data/setup.json` in the Herdr configuration directory.
+Require `ready` and `features.kanban.ready` to be true.
+Check that the Python command is an array of strings with an absolute executable path.
+Use the verified `features.kanban.python` command array.
+If setup is missing, invalid or inactive, offer [SETUP.md](../SETUP.md).
+Wait for the user's choice before continuing without requested tracking.
+
 1. For a task ID, use `get` and verify the project and goal. Reuse that card.
 2. For a new task, identify the project root. In a Git repository, run
    `git rev-parse --show-toplevel` in the target repository.
@@ -25,12 +32,13 @@ The board is read-only for the user. Use the local command below.
 5. Set the card to `doing` when work starts or resumes.
 6. If requested tracking fails, report the blocker and wait for a resolution.
 
-Use this command prefix for the examples below. The command returns JSON.
+The examples use `kanban` for the verified Python command followed by the
+absolute path to `mods/kanban/tasks.py`. Pass each argument separately.
+Use the local shell's quoting rules. The command returns JSON.
 
 ```sh
-kanban() { python3 -B ~/.config/herdr-app/mods/kanban/tasks.py "$@"; }
 kanban projects
-kanban resolve /Users/senja/.config/herdr-app
+kanban resolve "/absolute/path/to/project"
 kanban list
 ```
 
@@ -59,7 +67,9 @@ The mapping and tasks live in the local SQLite database. Do not edit it directly
 Record the agent name in `agent`. Omit `terminal` when creating or updating cards.
 Kanban ignores terminal addresses on older cards.
 **Kirim ke sesi saat ini** checks the session active when Kanban opened.
-The board sends the latest context with `hc send --if idle` to a verified agent.
+The board resolves the session directory against the project registry before sending.
+It checks the agent again and sends the latest context with `hc send --if idle`.
+For WSL sessions or missing `hc`, use **Salin konteks**.
 Herdr can wait up to 60 seconds after the last key on an unfinished draft.
 The message may arrive after a tab switch. Never clear the draft automatically.
 If delivery is unavailable or refused, the board shows an alert.
@@ -68,7 +78,7 @@ If delivery is uncertain, check the session before trying again.
 Never retry automatically.
 Check the destination space, tab, agent and terminal in Herdr before pasting.
 If the session is unavailable, choose the correct destination manually.
-Review any unfinished draft before pasting with Cmd+V.
+Review any unfinished draft before using the terminal's paste shortcut.
 Copying leaves the card unchanged.
 Update the card only when work starts or resumes.
 
@@ -130,5 +140,6 @@ registered root. Add a positive line number when it helps the user.
 For example, use `[tampilan kartu](mods/kanban/main.js:34)`.
 The user can preview the file in Kanban and choose **Buka di VS Code**.
 Only reference verified, non-sensitive text files inside the project.
-Avoid hidden paths, symlinks, absolute paths and external URLs.
+Use forward slashes in references on all platforms.
+Avoid hidden paths, symlinks, junctions, absolute paths and external URLs.
 The preview supports UTF-8 text up to 1 MiB.

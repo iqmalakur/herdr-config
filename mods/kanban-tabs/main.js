@@ -2,7 +2,7 @@ import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import {
   agents, appHome, checking, closeOverlay, exec, focused, layout, openOverlay, panes, props,
-  run, settings, setShared, shared, spaces, theme, window,
+  readTextFile, run, settings, setShared, shared, spaces, theme, window,
 } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
@@ -52,6 +52,27 @@ function savedPanels() {
   return {};
 }
 
+function validCommand(argv) {
+  return Array.isArray(argv) && argv.every(arg => typeof arg === "string" && !arg.includes("\0"))
+    && /^(?:\/|[A-Za-z]:[\\/]|\\\\).+/.test(argv[0] ?? "");
+}
+
+async function readSetup() {
+  try {
+    const state = JSON.parse(await readTextFile(appHome() + "/data/setup.json"));
+    const feature = state?.features?.kanban;
+    if (state?.ready !== true || feature?.ready !== true || !validCommand(feature.python)) {
+      return null;
+    }
+    for (const tool of ["hc", "code"]) {
+      if (tool in feature && !validCommand(feature[tool])) return null;
+    }
+    return feature;
+  } catch {
+    return null;
+  }
+}
+
 export default class Tabs extends View {
   init(_props, cx) {
     // Opened as the popup listing tabs scrolled out of view.
@@ -77,9 +98,13 @@ export default class Tabs extends View {
     this.countPending = true;
     cx.spawn(async context => {
       try {
-        const result = await exec("/usr/bin/python3", [
-          "-B", appHome() + "/mods/kanban/tasks.py", "count",
-        ]);
+        this.setup = await readSetup();
+        if (!this.setup) {
+          this.reviewCount = undefined;
+          return;
+        }
+        const [command, ...args] = this.setup.python;
+        const result = await exec(command, [...args, appHome() + "/mods/kanban/tasks.py", "count"]);
         this.reviewCount = result.code === 0 ? JSON.parse(result.stdout) : null;
       } catch {
         this.reviewCount = null;
@@ -99,6 +124,7 @@ export default class Tabs extends View {
       .accessibility_label(label).tooltip(label).cursor_pointer()
       .hover(style => style.bg(colors.hover)).on_mouse_down("left", stop)
       .on_click(() => {
+        if (!this.setup) return;
         const origin = focused();
         const agent = agents().find(item => item.address === origin?.terminal);
         openOverlay({
@@ -309,12 +335,12 @@ export default class Tabs extends View {
     // Keep room for the active tab before giving any of it to the panels.
     const badgeWidth = this.reviewCount > 0 || this.reviewCount === null ? 30 : 0;
     const panelWidths = (enabled.includes("files") ? 64 : 0) +
-      (enabled.includes("changes") ? 86 : 0) + 86 + badgeWidth;
+      (enabled.includes("changes") ? 86 : 0) + (this.setup ? 86 + badgeWidth : 0);
     const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32 +
-      32 + badgeWidth;
+      (this.setup ? 32 + badgeWidth : 0);
     const panelLabels = tabRoom >= 110 + panelWidths;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
-    const kanbanWidth = (panelLabels ? 86 : 32) + badgeWidth;
+    const kanbanWidth = this.setup ? (panelLabels ? 86 : 32) + badgeWidth : 0;
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : kanbanWidth);
     const narrowTab = tabWidth < 145;
 
@@ -431,7 +457,7 @@ export default class Tabs extends View {
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-        .child(this.kanbanButton(t, panelLabels, kanbanWidth, stop))
+        .when(Boolean(this.setup), el => el.child(this.kanbanButton(t, panelLabels, kanbanWidth, stop)))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))

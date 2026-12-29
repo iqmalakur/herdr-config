@@ -4,7 +4,8 @@ import { fileText, plainFileText, previewPanel } from "./files.js";
 import { button } from "./ui.js";
 import { currentSession, deliverContext, taskContext } from "./context.js";
 import {
-  appHome, checking, closeOverlay, exec, notify, openOverlay, props, settings, theme, window,
+  appHome, checking, closeOverlay, exec, notify, openOverlay, props, readTextFile,
+  settings, theme, window,
 } from "herdr";
 
 const columns = [
@@ -27,10 +28,30 @@ const priorities = {
   high: ["Tinggi", "blocked"],
 };
 
-async function readBoard() {
-  const result = await exec("/usr/bin/python3", [
-    "-B", appHome() + "/mods/kanban/tasks.py", "board",
-  ]);
+function validCommand(argv) {
+  return Array.isArray(argv) && argv.every(arg => typeof arg === "string" && !arg.includes("\0"))
+    && /^(?:\/|[A-Za-z]:[\\/]|\\\\).+/.test(argv[0] ?? "");
+}
+
+async function readSetup() {
+  try {
+    const state = JSON.parse(await readTextFile(appHome() + "/data/setup.json"));
+    const feature = state?.features?.kanban;
+    if (state?.ready !== true || feature?.ready !== true || !validCommand(feature.python)) {
+      return null;
+    }
+    for (const tool of ["hc", "code"]) {
+      if (tool in feature && !validCommand(feature[tool])) return null;
+    }
+    return feature;
+  } catch {
+    return null;
+  }
+}
+
+async function runTask([command, ...args], ...action) {
+  const script = appHome() + "/mods/kanban/tasks.py";
+  const result = await exec(command, [...args, script, ...action]);
   if (result.code !== 0) throw new Error();
   return JSON.parse(result.stdout);
 }
@@ -98,7 +119,6 @@ function details(task, width, colors, close, open, context) {
 export default class Kanban extends View {
   init(_props, cx) {
     this.alert = props()?.alert;
-    if (this.alert) return;
     this.tasks = [];
     this.projects = [];
     this.projectId = null;
@@ -117,7 +137,19 @@ export default class Kanban extends View {
     this.loading = true;
     cx.spawn(async context => {
       try {
-        const board = await readBoard();
+        const setup = await readSetup();
+        if (JSON.stringify(this.setup) !== JSON.stringify(setup)) this.setup = setup;
+        if (!this.setup) {
+          this.tasks = [];
+          this.projects = [];
+          this.selected = null;
+          this.detailId = null;
+          this.preview = null;
+          this.copying = false;
+          return;
+        }
+        if (this.alert) return;
+        const board = await runTask(this.setup.python, "board");
         this.tasks = board.tasks;
         this.projects = board.projects;
         this.error = false;
@@ -166,23 +198,34 @@ export default class Kanban extends View {
   }
 
   sendContext(task, cx) {
-    if (this.sending || this.selected !== task.id) return;
+    if (this.sending || this.selected !== task.id || !this.setup) return;
     this.sending = true;
     cx.notify();
     cx.spawn(async context => {
       let attempted = false;
       try {
-        const board = await readBoard();
-        if (this.selected !== task.id) return;
+        const setup = this.setup;
+        const board = await runTask(setup.python, "board");
+        if (this.selected !== task.id || this.setup !== setup) return;
         const latest = board.tasks.find(item => item.id === task.id);
         if (!latest || latest.project !== task.project) {
           return this.showContextAlert(task.id, "Tugas atau proyek berubah. Periksa kembali kartu.");
         }
-        const session = currentSession(latest, board.projects, this.origin);
+        if (!setup.hc) {
+          return this.showContextAlert(task.id, "hc belum tersedia di perangkat ini.");
+        }
+        const source = currentSession(this.origin);
+        if (source.reason) return this.showContextAlert(task.id, source.reason);
+        const project = await runTask(setup.python, "resolve", "--", source.cwd);
+        if (this.selected !== task.id || this.setup !== setup) return;
+        const session = currentSession(this.origin);
         if (session.reason) return this.showContextAlert(task.id, session.reason);
+        if (session.cwd !== source.cwd || project?.name !== latest.project) {
+          return this.showContextAlert(task.id, "Direktori sesi tidak cocok dengan proyek ini.");
+        }
 
         attempted = true;
-        const rejection = await deliverContext(latest, session.address);
+        const rejection = await deliverContext(setup.hc, latest, session.address);
         if (rejection) {
           if (this.selected === task.id) return this.showContextAlert(task.id, rejection);
           return notify({ title: rejection, level: "warning" });
@@ -216,11 +259,11 @@ export default class Kanban extends View {
       closeOverlay(props().overlay);
     };
     const copy = (_event, cx) => {
-      if (this.copying) return;
+      if (this.copying || !this.setup) return;
       this.copying = true;
       cx.spawn(async context => {
         try {
-          const board = await readBoard();
+          const board = await runTask(this.setup.python, "board");
           if (!this.copying) return;
           const task = board.tasks.find(item => item.id === this.alert.taskId);
           if (!task) throw new Error();
@@ -246,34 +289,31 @@ export default class Kanban extends View {
   }
 
   openFile(task, reference, cx) {
+    if (!this.setup) return;
     this.select(task, cx);
     const file = { reference };
     this.preview = file;
     cx.spawn(async context => {
       try {
-        const result = await exec("/usr/bin/python3", [
-          "-B", appHome() + "/mods/kanban/tasks.py", "preview", String(task.id), "--", reference,
-        ]);
+        const result = await runTask(this.setup.python, "preview", String(task.id), "--", reference);
         if (this.preview !== file) return;
-        if (result.code !== 0) {
-          file.error = "File tidak tersedia atau tidak dapat ditampilkan.";
-        } else {
-          Object.assign(file, JSON.parse(result.stdout));
-          this.scroll.scroll_to_item((file.line ?? 1) - 1, "center");
-        }
+        Object.assign(file, result);
+        this.scroll.scroll_to_item((file.line ?? 1) - 1, "center");
       } catch {
-        file.error = "Gagal membuka file.";
+        file.error = "File tidak tersedia atau tidak dapat ditampilkan.";
       }
       context.notify();
     });
   }
 
   editFile(cx) {
+    if (!this.setup?.code) return;
+    const [command, ...args] = this.setup.code;
     const file = this.preview;
     const target = file.line ? file.path + ":" + file.line : file.path;
     cx.spawn(async context => {
       try {
-        const result = await exec("/usr/local/bin/code", ["--goto", target]);
+        const result = await exec(command, [...args, "--goto", target]);
         if (result.code === 0) return;
       } catch {}
       file.error = "VS Code tidak dapat membuka file ini.";
@@ -358,7 +398,7 @@ export default class Kanban extends View {
       (_event, cx) => {
         this.preview = null;
         cx.notify();
-      }, (_event, cx) => this.editFile(cx), narrow);
+      }, this.setup?.code && ((_event, cx) => this.editFile(cx)), narrow);
     if (preview && !narrow) workspace.child(preview);
     return h_flex().relative().flex_1().min_h(0).child(workspace).child(sidebar)
       .when(Boolean(preview && narrow), el => el.child(preview));
@@ -366,6 +406,14 @@ export default class Kanban extends View {
 
   render() {
     const colors = theme();
+    if (!this.setup) {
+      const message = this.setup === null ? "Kanban belum aktif. Ikuti SETUP.md." : "Memeriksa setup…";
+      return v_flex().size_full().p(18).gap(12).bg(colors.background).text_color(colors.foreground)
+        .child(div().child(message))
+        .when(Boolean(props()?.overlay), el => el.child(
+          button("close", "Tutup", () => closeOverlay(props().overlay), colors)
+        ));
+    }
     if (this.alert) return this.contextAlert(colors);
     return v_flex().size_full().text_size(13).line_height(1.45)
       .id("kanban-modal").on_size_change(({ width }, cx) => this.resize(width, cx))

@@ -1,8 +1,11 @@
 # Git rules for this Herdr setup
 
+Use [SETUP.md](SETUP.md) for device setup and [features/README.md](features/README.md)
+for feature guides. Keep local setup results and project data under `data/`.
+
 This repository stores portable configuration. Git ignores all paths by
 default. The root exceptions are `.gitignore`, `AGENTS.local.md`,
-`settings.json`, and `keys.json`. Track feature guides individually under
+`README.md`, `SETUP.md`, `settings.json`, and `keys.json`. Track feature guides individually under
 `features/` using exact path exceptions in `.gitignore`.
 
 Keep Herdr's generated files, shipped assets, and runtime state ignored.
