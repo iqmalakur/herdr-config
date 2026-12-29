@@ -36,6 +36,17 @@ The [Kanban guide](features/KANBAN.md) defines the task template, project mappin
 The first registration creates `data/kanban.sqlite3`. Git ignores this database.
 It stores tasks, project paths and briefs on the current device.
 
+## Codex Usage
+
+Open **Usage** in the upper-right corner of the **Kanban** layout.
+Compare weekly or monthly token use by project, model and reasoning.
+Ask an agent to start tracking from now or import existing history.
+The [Usage guide](features/USAGE.md) describes both choices.
+
+The tab bar syncs active tracking while Herdr runs, even with the dialog closed.
+The dashboard reads local usage from `data/usage.sqlite3`.
+Setup alone leaves tracking inactive.
+
 ## Use the board
 
 Select **Kanban** next to **Files** and **Changes**. The count shows how many tasks need your attention.
@@ -61,8 +72,11 @@ Run these commands from the config directory. The JavaScript tests require Node.
 ```sh
 herdr-app check mods/kanban
 herdr-app check mods/kanban-tabs
+herdr-app check mods/usage
 python3 -B -m unittest discover -s mods/kanban
+python3 -B -m unittest discover -s mods/usage
 node --test mods/kanban/test_context.mjs mods/kanban/test_layout.mjs mods/kanban/test_setup.mjs
+node --test mods/usage/test_dashboard.mjs
 ```
 
 See [AGENTS.local.md](AGENTS.local.md) for repository rules. Git ignores Herdr's generated files, runtime state and built-in mods.

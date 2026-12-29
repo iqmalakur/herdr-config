@@ -4,6 +4,7 @@ import {
   agents, appHome, checking, closeOverlay, exec, focused, layout, openOverlay, panes, props,
   readTextFile, run, settings, setShared, shared, spaces, theme, window,
 } from "herdr";
+import { updateUsage, usageButton } from "./usage.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -91,11 +92,12 @@ export default class Tabs extends View {
   }
 
   refreshCount(cx) {
-    if (this.countPending || !window()?.visible) return;
+    if (this.countPending || !window()) return;
     this.countPending = true;
     cx.spawn(async context => {
       try {
         const features = await readSetup();
+        updateUsage(this, readyFeature(features?.usage) ? features.usage.python : null, context);
         this.projectsReady = readyFeature(features?.projects);
         const kanban = features?.kanban;
         this.setup = readyFeature(kanban) && ["hc", "code"].every(tool =>
@@ -104,6 +106,7 @@ export default class Tabs extends View {
           this.reviewCount = undefined;
           return;
         }
+        if (!window()?.visible) return;
         const [command, ...args] = this.setup.python;
         const result = await exec(command, [...args, appHome() + "/mods/kanban/tasks.py", "count"]);
         this.reviewCount = result.code === 0 ? JSON.parse(result.stdout) : null;
@@ -352,16 +355,18 @@ export default class Tabs extends View {
     // Keep room for the active tab before giving any of it to the panels.
     const badgeWidth = this.reviewCount > 0 || this.reviewCount === null ? 30 : 0;
     const projectsWidth = this.projectsReady ? 86 : 0;
+    const usageWidth = this.usagePython ? 76 : 0;
     const panelWidths = (enabled.includes("files") ? 64 : 0) +
-      (enabled.includes("changes") ? 86 : 0) + (this.setup ? 86 + badgeWidth : 0) + projectsWidth;
+      (enabled.includes("changes") ? 86 : 0) + (this.setup ? 86 + badgeWidth : 0) + projectsWidth + usageWidth;
     const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32 +
-      (this.setup ? 32 + badgeWidth : 0) + (this.projectsReady ? 32 : 0);
+      (this.setup ? 32 + badgeWidth : 0) + (this.projectsReady ? 32 : 0) + (this.usagePython ? 32 : 0);
     const panelLabels = tabRoom >= 110 + panelWidths;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
     const kanbanWidth = this.setup ? (panelLabels ? 86 : 32) + badgeWidth : 0;
     const projectButtonWidth = this.projectsReady ? (panelLabels ? 86 : 32) : 0;
+    const usageButtonWidth = this.usagePython ? (panelLabels ? 76 : 32) : 0;
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths
-      : kanbanWidth + projectButtonWidth);
+      : kanbanWidth + projectButtonWidth + usageButtonWidth);
     const narrowTab = tabWidth < 145;
 
     const stop = (_e, cx) => cx.stop_propagation();
@@ -480,6 +485,8 @@ export default class Tabs extends View {
         .when(Boolean(this.setup), el => el.child(this.kanbanButton(t, panelLabels, kanbanWidth, stop)))
         .when(Boolean(this.projectsReady), el =>
           el.child(this.projectsButton(t, panelLabels, projectButtonWidth, stop)))
+        .when(Boolean(this.usagePython), el =>
+          el.child(usageButton(t, panelLabels, usageButtonWidth, stop)))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))

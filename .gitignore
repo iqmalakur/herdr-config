@@ -11,6 +11,7 @@
 !/features/KANBAN.md
 !/features/PROJECTS.md
 !/features/README.md
+!/features/USAGE.md
 
 # Add each custom layout, mod, or theme by name.
 !/layouts/
@@ -25,5 +26,9 @@
 !/mods/kanban-tabs/
 /mods/kanban-tabs/gpui-kit.d.ts
 /mods/kanban-tabs/jsconfig.json
+!/mods/usage/
+/mods/usage/gpui-kit.d.ts
+/mods/usage/jsconfig.json
+/mods/usage/__pycache__/
 !/themes/
 /themes/*

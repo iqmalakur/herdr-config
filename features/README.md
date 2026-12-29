@@ -15,6 +15,11 @@ Read [KANBAN.md](KANBAN.md) for task requests and existing task context.
 For ordinary work, skip Kanban checks and continue without tracking.
 For requested tracking, check the local setup state before using the board.
 
+## Usage
+
+Read [USAGE.md](USAGE.md) for Codex statistics, tracking and historical import.
+Only enable collection or import history on the user's request.
+
 ## Adding a feature
 
 Add the feature guide here. Document its activation conditions, local tools

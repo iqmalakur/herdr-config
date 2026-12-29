@@ -9,7 +9,7 @@ const ready = {
 };
 
 function fixture(name, props = {}) {
-  const modules = name === "Tabs" ? ["../kanban-tabs/sidebar.js", "../kanban-tabs/main.js"]
+  const modules = name === "Tabs" ? ["../kanban-tabs/sidebar.js", "../kanban-tabs/usage.js", "../kanban-tabs/main.js"]
     : ["ui.js", "files.js", "project-view.js", "context.js", "main.js"];
   const source = modules.map(path =>
     readFileSync(new URL(path, import.meta.url), "utf8")
@@ -49,14 +49,20 @@ function fixture(name, props = {}) {
     props: () => props,
     theme: () => ({}),
     settings: () => ({ zoom: 1 }),
-    window: () => ({ visible: true, platform: "linux" }),
+    window: () => ({ visible: state.visible ?? true, platform: "linux" }),
     spaces: () => [{ active: true, tabs: [{ id: "one", active: true }] }],
     focused: () => null,
     agents: () => [],
     panes: () => [],
     layout: () => ({}),
     layoutOptions: () => ({}),
-    shared: () => null,
+    shared: key => state.shared?.[key] ?? null,
+    setShared: (key, value) => { state.shared = { ...state.shared, [key]: value }; },
+    watchFolder: path => {
+      const watch = new Promise(resolve => { state.watches.set(path, resolve); });
+      watch.cancel = () => state.watches.get(path)?.([]);
+      return watch;
+    },
     appHome: () => "/app",
     closeOverlay: id => { state.closed = id; },
     openOverlay: spec => { state.overlay = spec; },
@@ -70,6 +76,11 @@ function fixture(name, props = {}) {
     exec: async (command, args) => {
       commands.push([command, ...args]);
       const action = args.at(-1);
+      if (action === "status" || action === "sync") {
+        return { code: 0, stdout: JSON.stringify({
+          active: state.active, home: "/codex", added: 1, warnings: [], last_sync: "2026-12-29T01:00:00Z",
+        }) };
+      }
       if (action === "project-details") {
         return { code: 0, stdout: JSON.stringify([{ id: 1, name: "A", root: "/project" }]) };
       }
@@ -79,13 +90,17 @@ function fixture(name, props = {}) {
   });
   const view = new ViewClass();
   const cx = {
-    timer: { every(_delay, tick) { state.tick = () => tick(cx); }, after() {} },
+    timer: {
+      every(_delay, tick) { state.tick = () => tick(cx); },
+      after(delay, tick) { if (delay >= 200) tick(cx); },
+    },
     notify() {},
     write_to_clipboard: text => copies.push(text),
     spawn(action) { state.pending = action(cx); },
   };
   view.init({}, cx);
   state.view = view;
+  state.watches = new Map();
   state.render = () => {
     elements.clear();
     view.render(cx);
@@ -222,4 +237,67 @@ test("Close buttons target their own dialog and the copy alert stays modal", asy
     state.click("close");
     assert.equal(state.closed, view);
   }
+});
+
+test("Usage reserves tab space independently and opens without importing", async () => {
+  const tabs = fixture("Tabs");
+  const usage = ready.features.kanban;
+  tabs.view.rowWidth = 640;
+  await tabs.refresh(JSON.stringify({ ready: true, features: { usage: { ...usage, python: ["python"] } } }));
+  const initial = tabs.elements.get("tab-one").max_w;
+  assert.equal(tabs.elements.has("usage"), false);
+  await tabs.refresh(JSON.stringify({ ready: true, features: { usage } }));
+  assert.equal(initial - tabs.elements.get("tab-one").max_w, 76);
+  tabs.click("usage");
+  assert.equal(tabs.overlay.mod, "usage");
+  assert.equal(tabs.overlay.kind, "dialog");
+  assert.deepEqual(tabs.commands.map(args => args.at(-1)), ["status"]);
+
+  await tabs.refresh(JSON.stringify({ ready: true, features: { usage, projects: usage, kanban: usage } }));
+  assert.equal(tabs.elements.get("usage").w, 76);
+  tabs.view.rowWidth = 380;
+  tabs.render();
+  assert.equal(tabs.elements.get("usage").w, 32);
+  assert.ok(tabs.elements.has("projects") && tabs.elements.has("kanban"));
+});
+
+test("Active Usage syncs changed rollouts with the dialog closed", async () => {
+  const tabs = fixture("Tabs");
+  await tabs.pending;
+  tabs.active = true;
+  tabs.visible = false;
+  await tabs.refresh(JSON.stringify({ ready: true, features: { usage: ready.features.kanban } }));
+  await new Promise(resolve => setImmediate(resolve));
+  const folder = "/codex/sessions";
+  assert.deepEqual(tabs.commands.map(args => args.at(-1)), ["status", "sync"]);
+  assert.ok(tabs.watches.has(folder));
+  tabs.watches.get(folder)([folder + "/rollout-one.jsonl"]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(tabs.commands.map(args => args.at(-1)), ["status", "sync", "sync"]);
+  assert.equal(tabs.overlay, undefined);
+  await tabs.refresh(null);
+  assert.equal(tabs.elements.has("usage"), false);
+});
+
+test("A covered window still reserves space for all enabled panels", async () => {
+  const tabs = fixture("Tabs");
+  await tabs.pending;
+  tabs.visible = false;
+  const feature = ready.features.kanban;
+  await tabs.refresh(JSON.stringify({ ready: true, features: { usage: feature, kanban: feature, projects: feature } }));
+  assert.ok(["kanban", "projects", "usage"].every(id => tabs.elements.has(id)));
+  assert.deepEqual(tabs.commands.map(args => args.at(-1)), ["status"]);
+});
+
+test("Inactive tracking waits for activation instead of polling Python", async () => {
+  const tabs = fixture("Tabs");
+  await tabs.pending;
+  const setup = JSON.stringify({ ready: true, features: { usage: ready.features.kanban } });
+  await tabs.refresh(setup);
+  await tabs.refresh(setup);
+  assert.deepEqual(tabs.commands.map(args => args.at(-1)), ["status"]);
+  tabs.active = true;
+  tabs.watches.get("/app/data")(["/app/data/usage.sqlite3"]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(tabs.commands.map(args => args.at(-1)), ["status", "status", "sync"]);
 });
