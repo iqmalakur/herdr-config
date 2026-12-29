@@ -51,12 +51,14 @@ function fixture(name, props = {}) {
     settings: () => ({ zoom: 1 }),
     window: () => ({ visible: true, platform: "linux" }),
     spaces: () => [{ active: true, tabs: [{ id: "one", active: true }] }],
+    focused: () => null,
+    agents: () => [],
     panes: () => [],
     layout: () => ({}),
     layoutOptions: () => ({}),
     shared: () => null,
     appHome: () => "/app",
-    closeOverlay() {},
+    closeOverlay: id => { state.closed = id; },
     openOverlay: spec => { state.overlay = spec; },
     notify() {},
     taskContext: card => card.title,
@@ -179,11 +181,16 @@ test("Projects can open independently without polling tasks", async () => {
 
   await tabs.refresh(JSON.stringify({ ready: true, features: { ...ready.features, projects } }));
   assert.equal(kanbanOnlyWidth - tabs.elements.get("tab-one").max_w, 86);
+  tabs.click("kanban");
+  assert.equal(tabs.overlay.kind, "dialog");
+  assert.equal(tabs.overlay.modal, false);
   await tabs.refresh(state);
   tabs.click("projects");
   await modal.refresh(state);
 
   assert.equal(tabs.overlay.props.view, "projects");
+  assert.equal(tabs.overlay.kind, "dialog");
+  assert.equal(tabs.overlay.modal, false);
   assert.equal(tabs.elements.has("kanban"), false);
   assert.equal(tabs.commands.length, 2);
   assert.equal(modal.elements.has("projects-view"), true);
@@ -195,4 +202,23 @@ test("Projects can open independently without polling tasks", async () => {
   assert.equal(modal.elements.has("projects-view"), false);
   assert.equal(modal.view.projects.length, 0);
   assert.equal(modal.commands.length, 1);
+});
+
+test("Close buttons target their own dialog and the copy alert stays modal", async () => {
+  const setup = JSON.stringify({
+    ready: true, features: { ...ready.features, projects: ready.features.kanban },
+  });
+  for (const view of ["kanban", "projects"]) {
+    const state = fixture("Kanban", { view, overlay: view });
+    await state.pending;
+    await state.refresh(setup);
+
+    if (view === "kanban") {
+      state.view.showContextAlert(1, "hc");
+      assert.equal(state.overlay.modal, true);
+      assert.equal(state.overlay.props.alert.taskId, 1);
+    }
+    state.click("close");
+    assert.equal(state.closed, view);
+  }
 });

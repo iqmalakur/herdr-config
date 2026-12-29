@@ -124,7 +124,7 @@ export default class Tabs extends View {
       .on_click(() => {
         if (!this.projectsReady) return;
         openOverlay({
-          mod: "kanban", kind: "dialog", modal: true, width: 0.7, height: 0.72,
+          mod: "kanban", kind: "dialog", modal: false, width: 0.7, height: 0.72,
           props: { view: "projects" },
         });
       })
@@ -145,7 +145,7 @@ export default class Tabs extends View {
         const origin = focused();
         const agent = agents().find(item => item.address === origin?.terminal);
         openOverlay({
-          mod: "kanban", kind: "dialog", modal: true, width: 0.96, height: 0.93,
+          mod: "kanban", kind: "dialog", modal: false, width: 0.96, height: 0.93,
           props: {
             origin: origin && {
               space: origin.space, tab: origin.tab, pane: origin.pane,
