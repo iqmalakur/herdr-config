@@ -9,7 +9,7 @@ A matching card alone does not start tracking.
 
 If the user asks to work on an existing task, use that card.
 Treat task context sent from Kanban as a request to resume the named task.
-Keep tracking that task through completion unless the user asks to stop.
+Keep tracking that task through user review unless the user asks to stop.
 If the user only asks to create a task, record it as `todo` and stop there.
 
 ## Before creating or resuming a task
@@ -123,7 +123,22 @@ Keep the criteria on the card and record actual results in `evidence`.
 | todo | Work is planned | next_step |
 | doing | Work starts, resumes or reaches a milestone | agent, progress, next_step |
 | review | The user needs to decide, grant access or review work | agent, progress, next_step, request |
-| done | Work is complete | agent, progress, evidence |
+| done | The user explicitly asks to mark the task as complete | agent, progress, evidence |
+
+## Completion and user review
+
+When tracked work is complete, set the card to `review` (Perlu tindakan Anda).
+Summarize the result in `progress` and record checks performed and skipped in `evidence`.
+Use `request` (Tindakan Anda) to ask the user to review the result.
+Set `next_step` to the follow-up after the review.
+
+Keep the card in `review` while waiting for the user's decision.
+If the user requests changes, return to `doing` when work resumes.
+After the changes, send the card back to `review`.
+
+Set `done` (Selesai) only when the user explicitly instructs you to mark that task as complete.
+Approval of the result, a request to commit or a successful check alone does not authorize closure.
+Leaving `review` clears `request`. Setting `done` also clears `next_step`.
 
 Use `get` before each update. Replace the example ID and revision with
 the latest values. Omitted fields retain their values.
@@ -148,22 +163,24 @@ kanban get '#hc-1'
 kanban update '#hc-1' 1 '{
   "status": "review",
   "progress": "ID sudah tampil di samping nama proyek.",
-  "request": "Periksa keterbacaan ID pada jendela sempit.",
+  "request": "Tinjau hasilnya dan periksa keterbacaan ID pada jendela sempit.",
   "next_step": "Tindak lanjuti hasil tinjauan.",
   "evidence": "Pemeriksaan [mod Kanban](mods/kanban/main.js:34) lulus."
 }'
+```
+
+Run the next update only after an explicit instruction such as “Pindahkan #hc-1 ke Selesai.”
+
+```sh
 kanban get '#hc-1'
 kanban update '#hc-1' 2 '{
   "status": "done",
-  "progress": "Tampilan kartu sudah disetujui.",
+  "progress": "Pengguna meminta tugas ditandai selesai.",
   "evidence": "Pemeriksaan Herdr dan tinjauan pengguna selesai."
 }'
 ```
 
 For tracked work, update the card at each milestone.
-Keep it in `review` until the user responds. Leaving review clears the request.
-Completion clears the next step.
-Record the checks performed and any checks skipped.
 Use `kanban count` to count all tasks awaiting the user.
 
 ## Delete a task

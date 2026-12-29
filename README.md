@@ -58,7 +58,7 @@ The detail panel and shared context also show any background, scope, references 
 | Belum dikerjakan | Planned work |
 | Sedang dikerjakan | Work in progress |
 | Perlu tindakan Anda | Waiting for your review or decision |
-| Selesai | Completed work |
+| Selesai | Tasks you explicitly asked the agent to mark as complete |
 
 - Select a file link in the detail panel to preview it. Choose **Buka di VS Code** to open it in the editor.
 - **Kirim ke sesi saat ini** targets the agent active when you opened Kanban.
