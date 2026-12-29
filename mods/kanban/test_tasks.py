@@ -100,6 +100,29 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.command("list"), [done, second])
         self.assertEqual(self.command("get", 1), done)
 
+    def test_optional_task_fields(self):
+        self.register_projects()
+        fields = dict(
+            background="Hari terakhir hilang",
+            scope="Filter tanggal",
+            references="Setelah #b-1\n[Kueri](query.sql:4)",
+            acceptance_criteria="Hari terakhir muncul",
+        )
+
+        created = self.command("create", json.dumps(dict(self.todo, **fields)))
+        self.command("update", "#a-1", 1, '{"scope":null}', error="Invalid field")
+        self.command("update", "#a-1", 1, '{"background":""}')
+        done = self.command("update", "#a-1", 2, json.dumps(dict(
+            status="done", agent="Codex", progress="Filter diperbaiki", evidence="Tes lulus",
+        )))
+
+        for key, value in fields.items():
+            self.assertEqual(created[key], value)
+            self.assertEqual(done[key], "" if key == "background" else value)
+
+        self.assertEqual(self.command("board")["tasks"], [done])
+        self.assertEqual(self.command("get", "#a-1"), done)
+
     def test_priority(self):
         self.register_projects()
         first = self.command("create", json.dumps(self.todo))
@@ -115,16 +138,18 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.command("get", 1), task)
         self.assertEqual(self.command("list"), [task, second])
 
-    def test_legacy_priority(self):
+    def test_legacy_task_columns(self):
         self.register_projects()
         first = self.command("create", json.dumps(self.todo))
         with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
-            db.execute("ALTER TABLE tasks DROP COLUMN priority")
+            for field in ("priority", "background", "scope", "references", "acceptance_criteria"):
+                db.execute(f'ALTER TABLE tasks DROP COLUMN "{field}"')
 
         self.assertEqual(self.command("list"), [first])
         self.assertEqual(self.command("get", 1), first)
-        updated = self.command("update", 1, 1, '{"priority":"medium"}')
+        updated = self.command("update", 1, 1, '{"priority":"medium","scope":"Filter"}')
         self.assertEqual(updated["priority"], "medium")
+        self.assertEqual(updated["scope"], "Filter")
         self.assertEqual(self.command("get", 1), updated)
 
     def test_delete_task_keeps_sequence(self):
@@ -151,7 +176,7 @@ class Tasks(unittest.TestCase):
 
     def test_legacy_sequence_migration(self):
         self.register_projects()
-        self.command("create", json.dumps(dict(self.todo, priority="high")))
+        self.command("create", json.dumps(dict(self.todo, priority="high", scope="Filter")))
         self.command("update", 1, 1, '{"title":"Updated"}')
         self.command("create", json.dumps(dict(self.todo, project="B")))
         self.use_legacy_tasks()

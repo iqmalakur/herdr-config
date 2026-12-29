@@ -36,17 +36,23 @@ export function taskReference(task) {
   return task.task_ref ?? "#" + task.id;
 }
 
-export function taskContext(task) {
-  const fields = [
+export function taskFields(task) {
+  return [
+    ["Latar belakang", task.background],
     ["Tujuan", task.goal],
+    ["Scope", task.scope],
+    ["Referensi", task.references],
+    ["Kriteria selesai", task.acceptance_criteria],
     ["Terakhir dikerjakan", task.progress],
     ["Tindakan Anda", task.request],
     ["Langkah berikutnya", task.next_step],
     ["Bukti dan pemeriksaan", task.evidence],
-  ];
+  ].filter(([, value]) => value);
+}
+
+export function taskContext(task) {
   const heading = "Tugas " + taskReference(task) + " · " + task.project + " · " + task.title;
-  return [heading, ...fields.filter(([, value]) => value)
-    .map(([label, value]) => label + ": " + value)].join("\n");
+  return [heading, ...taskFields(task).map(([label, value]) => label + ": " + value)].join("\n");
 }
 
 export async function deliverContext([command, ...args], task, address) {

@@ -3,7 +3,7 @@ import { h_flex, v_flex, ScrollHandle, VirtualListScrollHandle } from "gpui-base
 import { fileText, plainFileText, previewPanel } from "./files.js";
 import { button } from "./ui.js";
 import { projectView } from "./project-view.js";
-import { currentSession, deliverContext, taskContext, taskReference } from "./context.js";
+import { currentSession, deliverContext, taskContext, taskFields, taskReference } from "./context.js";
 import {
   appHome, checking, closeOverlay, exec, notify, openOverlay, props, readTextFile,
   settings, theme, window,
@@ -90,11 +90,7 @@ function details(task, width, colors, close, open, context) {
   const [, status, color] = columns.find(column => column[0] === task.status);
   const fields = [
     ["Prioritas", ...priorities[task.priority]],
-    ["Tujuan", task.goal],
-    ["Terakhir dikerjakan", task.progress],
-    ["Tindakan Anda", task.request],
-    ["Langkah berikutnya", task.next_step],
-    ["Bukti dan pemeriksaan", task.evidence],
+    ...taskFields(task),
     ["Agent", task.agent],
     ["Terakhir diperbarui", localTime(task.updated_at)],
   ];

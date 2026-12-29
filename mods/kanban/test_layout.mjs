@@ -151,6 +151,20 @@ test("Switch detail and preview between layouts without losing selection", () =>
   assert.equal(view.projectId, 1);
 });
 
+test("Show references only in detail and allow file previews", () => {
+  const { view, elements, click, render } = fixture();
+  view.tasks[0].references = "[Filter](filter.js:4)";
+  render();
+
+  assert.equal(elements.has("detail-link-2-0-0"), false);
+  click("task-1");
+
+  const link = elements.get("detail-link-2-0-0");
+  assert.equal(link.child, "Filter");
+  assert.equal(link.tooltip, "filter.js:4");
+  assert.equal(link.cursor_pointer, true);
+});
+
 test("A failed preview can be closed in narrow mode", () => {
   const { view, elements, resize, click, render } = fixture();
   resize(360);

@@ -14,7 +14,11 @@ test("Send only to the original idle agent and offer copying only on refusal", a
   const origin = { space: "s1", tab: "tab1", pane: "p1", terminal: "t7", app: "codex" };
   const agent = { ...origin, address: "t7", status: "idle" };
   const pane = { ...origin, cwd: "/project/src" };
-  const task = { id: 1, task_ref: "#pwa-1", project: "A", title: "Uji", goal: "Periksa hasil" };
+  const task = {
+    id: 1, task_ref: "#pwa-1", project: "A", title: "Uji", goal: "Periksa hasil",
+    background: "Filter gagal", scope: "Tanggal", references: "Setelah #pwa-2",
+    acceptance_criteria: "Hari terakhir muncul",
+  };
   const board = { projects: [{ name: "A", root: "/project" }], tasks: [task] };
   const sends = [], alerts = [], notices = [];
   const resolutions = [];
@@ -63,7 +67,14 @@ test("Send only to the original idle agent and offer copying only on refusal", a
   await pending;
   assert.equal(sends.length, 1);
   assert.deepEqual(sends[0].slice(0, 5), ["send", "--if", "idle", "--json", "t7"]);
-  assert.match(sends[0][5], /Tugas #pwa-1 · A · Uji\nTujuan: Periksa hasil/);
+  assert.equal(sends[0][5], [
+    "Tugas #pwa-1 · A · Uji",
+    "Latar belakang: Filter gagal",
+    "Tujuan: Periksa hasil",
+    "Scope: Tanggal",
+    "Referensi: Setelah #pwa-2",
+    "Kriteria selesai: Hari terakhir muncul",
+  ].join("\n"));
   assert.equal(alerts.length, 0);
   assert.equal(notices.at(-1).level, "success");
   assert.match(notices.at(-1).title, /#pwa-1/);

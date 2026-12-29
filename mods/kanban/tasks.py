@@ -17,9 +17,11 @@ from projects import (
 
 
 DATABASE = Path(__file__).resolve().parents[2] / "data" / "kanban.sqlite3"
+OPTIONAL_FIELDS = ("background", "scope", "references", "acceptance_criteria")
 FIELDS = (
     "project", "title", "goal", "status", "agent",
     "progress", "next_step", "request", "evidence", "priority",
+    *OPTIONAL_FIELDS,
 )
 
 
@@ -62,7 +64,9 @@ def validate(changes, current):
 
 
 def task_from_row(row):
-    task = {"priority": "low", **dict(row)}
+    task = dict.fromkeys(OPTIONAL_FIELDS, "")
+    task.update(priority="low")
+    task.update(row)
     task.pop("terminal", None)
     code = task.pop("project_code", None)
     number = task.pop("project_number", None)
@@ -150,15 +154,23 @@ def read(command, task_id=None, path=None):
         return tasks
 
 
-def ensure_priority(db):
-    columns = db.execute("PRAGMA table_info(tasks)")
-    if not any(column["name"] == "priority" for column in columns):
+def ensure_task_columns(db):
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
+    if "priority" not in columns:
         db.execute(
             """
             ALTER TABLE tasks
             ADD COLUMN priority TEXT NOT NULL DEFAULT 'low'
             """
         )
+    for field in OPTIONAL_FIELDS:
+        if field not in columns:
+            db.execute(
+                f"""
+                ALTER TABLE tasks
+                ADD COLUMN "{field}" TEXT NOT NULL DEFAULT ''
+                """
+            )
 
 
 def create_tasks_table(db):
@@ -171,6 +183,10 @@ def create_tasks_table(db):
             project TEXT NOT NULL,
             title TEXT NOT NULL,
             goal TEXT NOT NULL,
+            background TEXT NOT NULL DEFAULT '',
+            scope TEXT NOT NULL DEFAULT '',
+            "references" TEXT NOT NULL DEFAULT '',
+            acceptance_criteria TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL,
             priority TEXT NOT NULL DEFAULT 'low',
             agent TEXT NOT NULL,
@@ -195,7 +211,7 @@ def initialize(db):
         """
     )
     create_tasks_table(db)
-    ensure_priority(db)
+    ensure_task_columns(db)
 
 
 def ensure_task_sequence(db):
@@ -216,10 +232,12 @@ def ensure_task_sequence(db):
         """
         INSERT INTO tasks (
             id, revision, updated_at, project, title, goal, status, priority,
+            background, scope, "references", acceptance_criteria,
             agent, terminal, progress, next_step, request, evidence
         )
         SELECT
             id, revision, updated_at, project, title, goal, status, priority,
+            background, scope, "references", acceptance_criteria,
             agent, terminal, progress, next_step, request, evidence
         FROM tasks_legacy
         """
@@ -319,11 +337,13 @@ def create_task(db, task):
         """
         INSERT INTO tasks (
             updated_at, project, title, goal, status, priority,
+            background, scope, "references", acceptance_criteria,
             agent, terminal, progress, next_step, request, evidence,
             project_code, project_number
         )
         VALUES (
             :updated_at, :project, :title, :goal, :status, :priority,
+            :background, :scope, :references, :acceptance_criteria,
             :agent, '', :progress, :next_step, :request, :evidence,
             :project_code, :project_number
         )
@@ -398,6 +418,10 @@ def update(db, task_id, revision, changes):
             project = :project,
             title = :title,
             goal = :goal,
+            background = :background,
+            scope = :scope,
+            "references" = :references,
+            acceptance_criteria = :acceptance_criteria,
             status = :status,
             priority = :priority,
             agent = :agent,

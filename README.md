@@ -40,6 +40,7 @@ It stores tasks, project paths and briefs on the current device.
 
 Select **Kanban** next to **Files** and **Changes**. The count shows how many tasks need your attention.
 Filter by project and select a card to see the latest work, review request and next step.
+The detail panel and shared context also show any background, scope, references and acceptance criteria.
 
 | Column | Meaning |
 | --- | --- |

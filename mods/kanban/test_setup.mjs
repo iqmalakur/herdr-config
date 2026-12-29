@@ -22,7 +22,7 @@ function fixture(name, props = {}) {
   const state = { text: null, reads: 0, commands, elements, copies };
   const task = {
     id: 1, task_ref: "#hc-20", title: "Uji", project: "A", status: "todo", priority: "low",
-    next_step: "Tinjau", updated_at: "2026-12-29",
+    next_step: "Tinjau", updated_at: "2026-12-29", acceptance_criteria: "Filter bekerja",
   };
 
   function element() {
@@ -159,7 +159,9 @@ test("Direct alerts require setup and copy the latest task without hc", async ()
   state.click("copy-context");
   await state.pending;
 
-  assert.deepEqual(state.copies, ["Tugas #hc-20 · A · Uji\nLangkah berikutnya: Tinjau"]);
+  assert.deepEqual(state.copies, [
+    "Tugas #hc-20 · A · Uji\nKriteria selesai: Filter bekerja\nLangkah berikutnya: Tinjau",
+  ]);
   assert.equal(state.commands.length, 1);
   assert.equal(state.commands[0].at(-1), "board");
 });

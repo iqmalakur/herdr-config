@@ -102,6 +102,22 @@ Use a short title, a concrete goal and the registered project name.
 Set `priority` to `low`, `medium` or `high`. The default is `low`.
 Include the latest outcome, the next action and any decision the user needs.
 
+Use these optional text fields when they help an agent resume work.
+Each field accepts up to 4,000 characters. Use an empty string to clear a field.
+The detail panel and both context actions include only populated fields.
+
+| Field | Content |
+| --- | --- |
+| `background` | The original problem and why the work matters. |
+| `scope` | What the task covers and any explicit exclusions. |
+| `references` | Related task IDs, prerequisites and [file links](#file-references). |
+| `acceptance_criteria` | Expected results and how to verify them before completion. |
+
+For a requested plan, use separate cards for outcomes the user can review independently.
+State the order in `references` when one task depends on another.
+Check prerequisite cards before starting. Kanban does not enforce the order.
+Keep the criteria on the card and record actual results in `evidence`.
+
 | Status | When to use it | Required fields beyond project, title and goal |
 | --- | --- | --- |
 | todo | Work is planned | next_step |
@@ -118,7 +134,11 @@ Keep the same task ID when changing sessions.
 kanban create '{
   "project": "Herdr Config",
   "title": "Periksa tampilan kartu",
+  "background": "ID tugas hanya terlihat di detail.",
   "goal": "Pastikan identitas tugas terlihat di papan.",
+  "scope": "Tampilkan ID di kartu tanpa mengubah format ID.",
+  "references": "[Tampilan kartu](mods/kanban/main.js)",
+  "acceptance_criteria": "Buka Kanban dan periksa ID lengkap di kartu serta detail.",
   "status": "doing",
   "agent": "Codex",
   "progress": "Memulai pemeriksaan tampilan.",
