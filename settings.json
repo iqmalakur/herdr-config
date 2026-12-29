@@ -1,5 +1,9 @@
 {
   "zoom": 1.0,
+  "theme": {
+    "light": "akur-light",
+    "dark": "akur-dark"
+  },
   "sounds": {
     "enabled": true
   },

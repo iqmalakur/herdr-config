@@ -42,6 +42,8 @@ function fixture(name, props = {}) {
   const ViewClass = runInNewContext(source + "\n" + name, {
     View: class {},
     div: element, h_flex: element, v_flex: element, svg: element,
+    Button: { new: id => element().id(id) },
+    Popover: { new: id => element().id(id) },
     PathBuilder: { fill: element },
     ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
     VirtualListScrollHandle: { new: () => ({}) },

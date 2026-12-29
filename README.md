@@ -63,7 +63,7 @@ The detail panel and shared context also show any background, scope, references 
 - Select a file link in the detail panel to preview it. Choose **Buka di VS Code** to open it in the editor.
 - **Kirim ke sesi saat ini** targets the agent active when you opened Kanban.
   The agent must be idle and in the same project. If delivery is unavailable, choose **Salin konteks**.
-- On narrow windows, scroll horizontally to see more columns. Detail and file preview open as overlays.
+- On narrow windows, select a column shortcut or scroll horizontally. Detail and file preview open as overlays.
 
 ## Check the configuration
 

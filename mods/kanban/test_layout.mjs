@@ -49,6 +49,9 @@ function fixture(zoom = 1) {
     div: () => element(),
     h_flex: () => element(),
     v_flex: () => element(),
+    svg: () => element(),
+    Button: { new: element },
+    Popover: { new: element },
     v_virtual_list: element,
     Scrollbar: { vertical: () => element() },
     ScrollHandle: { new: () => boardScroll },
@@ -83,12 +86,37 @@ function fixture(zoom = 1) {
   }
 
   render();
-  return { view, cx, elements, revealed, render, resize, click };
+  return { view, cx, elements, revealed, render, resize, click, setZoom: value => { zoom = value; } };
 }
+
+test("Zoom reveals column shortcuts and the project filter clears unrelated details", () => {
+  const { view, elements, revealed, render, resize, click, setZoom } = fixture();
+  view.projects.push({ id: 2, name: "B" });
+  view.tasks[2].request = "Periksa hasil.";
+  resize(960);
+  assert.equal(elements.has("column-navigation"), false);
+
+  setZoom(1.5);
+  render();
+  click("jump-review");
+  assert.deepEqual(revealed, [2]);
+  click("task-3");
+  assert.ok(elements.has("review-request"));
+  elements.get("project-filters").on_open_change(true, { notify() {} });
+  render();
+  assert.equal(elements.get("project-filters").open, true);
+
+  click("project-2");
+  assert.equal(elements.get("project-filters").open, false);
+  assert.equal(view.selected, null);
+  assert.equal(elements.has("task-3"), false);
+  click("project-null");
+  assert.ok(elements.has("task-3"));
+});
 
 test("Keep four columns and restore the visible column after widening", () => {
   const { view, elements, revealed, resize, cx } = fixture();
-  resize(1023);
+  resize(903);
   const board = elements.get("kanban-board");
   assert.equal(board.overflow_x_scrollbar, true);
   assert.equal(board.gap, 12);
@@ -102,8 +130,10 @@ test("Keep four columns and restore the visible column after widening", () => {
   resize(650);
   view.rememberColumn(cx);
   cx.measure();
-  resize(1024);
+  resize(904);
   assert.equal(elements.get("kanban-board").overflow_x_scrollbar, undefined);
+  assert.equal(elements.has("column-navigation"), false);
+  assert.ok(elements.get("kanban-board").children.every(column => column.state.min_w === 210));
   assert.deepEqual(revealed, []);
   resize(650);
   assert.deepEqual(revealed, [2]);
@@ -205,7 +235,7 @@ test("Projects displays optional briefs as text and keeps selection on resize", 
   assert.equal(elements.has("kanban-board"), false);
 
   resize(480);
-  assert.equal(elements.get("project-list").h, "35%");
+  assert.equal(elements.get("project-list").max_h, "30%");
   assert.equal(elements.get("project-brief").child, brief);
   assert.equal(view.projectId, 2);
 });

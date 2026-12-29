@@ -32,3 +32,5 @@
 /mods/usage/__pycache__/
 !/themes/
 /themes/*
+!/themes/akur-dark.json
+!/themes/akur-light.json
