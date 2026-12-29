@@ -1,18 +1,29 @@
 # Herdr Kanban
 
-Track every job by default. Skip tracking only when the user explicitly
-requests it for that job. Do not create or update a card for skipped work.
-Use the local command below. The board is read-only for the user.
+## When to track work
 
-## Before starting
+By default, do the work without using Kanban. Create a task only when the
+user explicitly asks for a new task or asks to track the work in Kanban.
+For ordinary work, skip all Kanban checks and leave existing cards untouched.
+A matching card alone does not start tracking.
 
-1. Identify the project root from the requested work. For a Git project,
-   run `git rev-parse --show-toplevel` in the target repository.
-2. Resolve that root and read the existing cards.
-3. If the project is new, register it before creating a task.
-4. Look for an unfinished card for the same project and goal.
-5. Resume the existing card or create one before starting the work.
-6. If tracking fails, report the blocker and wait for a resolution.
+If the user asks to work on an existing task, use that card.
+Treat task context sent from Kanban as a request to resume the named task.
+Keep tracking that task through completion unless the user asks to stop.
+If the user only asks to create a task, record it as `todo` and stop there.
+
+## Before creating or resuming a task
+
+The board is read-only for the user. Use the local command below.
+
+1. For a task ID, use `get` and verify the project and goal. Reuse that card.
+2. For a new task, identify the project root. In a Git repository, run
+   `git rev-parse --show-toplevel` in the target repository.
+3. Resolve the root and list the cards. Register a new project if needed.
+4. Reuse an unfinished card for the same project and goal. Otherwise, create
+   the requested task.
+5. Set the card to `doing` when work starts or resumes.
+6. If requested tracking fails, report the blocker and wait for a resolution.
 
 Use this command prefix for the examples below. The command returns JSON.
 
@@ -106,8 +117,9 @@ kanban update 1 2 '{
 }'
 ```
 
-Update the card at each milestone. Keep it in `review` until the user
-responds. Leaving review clears the request. Completion clears the next step.
+For tracked work, update the card at each milestone.
+Keep it in `review` until the user responds. Leaving review clears the request.
+Completion clears the next step.
 Record the checks performed and any checks skipped.
 Use `kanban count` to count all tasks awaiting the user.
 

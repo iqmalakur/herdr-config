@@ -1,7 +1,9 @@
 # Herdr Config
 
 Personal Herdr configuration with an Indonesian Kanban board for tracking work across projects.
-Agents manage tasks through a local Python CLI. You can review progress and send task context from the board.
+Agents create tasks only on request. Ask an agent to track work in Kanban or
+resume an existing task by ID. Agents manage cards through a local Python CLI.
+You can review progress and send task context from the board.
 
 ## Install
 
