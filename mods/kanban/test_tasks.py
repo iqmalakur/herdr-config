@@ -44,7 +44,14 @@ class Tasks(unittest.TestCase):
         self.command("register", "A", self.a)
         self.command("register", "B", self.b)
 
+    def remove_task_references(self):
+        with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
+            db.execute("DROP INDEX task_reference")
+            db.execute("ALTER TABLE tasks DROP COLUMN project_code")
+            db.execute("ALTER TABLE tasks DROP COLUMN project_number")
+
     def use_legacy_tasks(self):
+        self.remove_task_references()
         with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
             schema = db.execute(
                 """
@@ -140,6 +147,7 @@ class Tasks(unittest.TestCase):
             created = list(pool.map(lambda _: self.command("create", json.dumps(self.todo)), range(3)))
 
         self.assertEqual(sorted(task["id"] for task in created), [4, 5, 6])
+        self.assertEqual(sorted(task["task_ref"] for task in created), ["#a-4", "#a-5", "#a-6"])
 
     def test_legacy_sequence_migration(self):
         self.register_projects()
@@ -156,7 +164,9 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.command("get", 1), previous)
         with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
             self.assertEqual(db.execute("SELECT terminal FROM tasks").fetchone()[0], "t7")
-        self.assertEqual(self.command("create", json.dumps(self.todo))["id"], 25)
+        created = self.command("create", json.dumps(self.todo))
+        self.assertEqual(created["id"], 25)
+        self.assertEqual(created["task_ref"], "#a-25")
 
     def test_failed_migration_rolls_back(self):
         self.register_projects()
@@ -220,6 +230,144 @@ class Tasks(unittest.TestCase):
         self.assertEqual(renamed["id"], project["id"])
         self.assertEqual(self.command("get", task["id"]), dict(task, project="New name"))
         self.assertEqual(self.command("board")["projects"], [child, renamed])
+
+    def test_project_codes(self):
+        project = self.command("register", "Herdr Config", self.a, "--code", "hc")
+        self.assertEqual(project["code"], "hc")
+        self.assertEqual(self.command("register", "Herdr Config", self.a), project)
+        self.command("register", "Herdr Config", self.a, "--code", "other", error="cannot change")
+        self.command("register", "Other", self.b, "--code", "hc", error="already reserved")
+        self.command("register", "Other", self.b, "--code", "HC", error="lowercase")
+        self.command("register", "Other", self.b, "--code", "a-b", error="lowercase")
+        self.assertEqual(self.command("projects"), [project])
+
+        nested = self.a / "nested"
+        nested.mkdir()
+        child = self.command("register", "PWA FE", nested, "--code", "pwa")
+        renamed = self.command("rename", project["id"], "New name")
+
+        self.assertEqual(renamed["code"], "hc")
+        self.assertEqual(self.command("resolve", nested), child)
+        self.assertEqual(self.command("resolve", self.a), renamed)
+
+    def test_migrate_project_ids(self):
+        self.register_projects()
+        self.command("register", "C", self.root)
+        self.command("set-brief", 1, 0, "Local A")
+        self.command("create", json.dumps(self.todo))
+        self.command("create", json.dumps(dict(self.todo, project="B")))
+        self.command("create", json.dumps(self.todo))
+        self.command("delete-task", 2, 1)
+        self.command("create", json.dumps(dict(self.todo, project="B")))
+        self.command("create", json.dumps(self.todo))
+        self.command("delete-task", 5, 1)
+        self.remove_task_references()
+        database = self.root / "data" / "kanban.sqlite3"
+        with sqlite3.connect(database) as db:
+            db.execute("DROP TABLE project_codes")
+        before = database.read_bytes()
+        board = self.command("board")
+        details = self.command("project-details")
+        self.assertEqual(database.read_bytes(), before)
+        migration = ["migrate-ids", "--project", 1, "hc", "--project", 2, "pwa",
+                     "--project", 3, "pbsb"]
+
+        projects = self.command(*migration)
+        after = self.command("board")
+
+        self.assertEqual([project["code"] for project in projects], ["hc", "pwa", "pbsb"])
+        self.assertEqual(after["tasks"], [
+            dict(task, task_ref=f"#{'hc' if task['project'] == 'A' else 'pwa'}-{task['id']}")
+            for task in board["tasks"]
+        ])
+        self.assertEqual(self.command("project-details"), [
+            dict(item, code=project["code"]) for item, project in zip(details, projects)
+        ])
+        with sqlite3.connect(database) as db:
+            counters = db.execute(
+                """
+                SELECT code, last_number
+                FROM project_codes
+                ORDER BY code
+                """
+            ).fetchall()
+        self.assertEqual(counters, [("hc", 5), ("pbsb", 0), ("pwa", 5)])
+        self.assertEqual(self.command(*migration), projects)
+        self.assertEqual(self.command("board"), after)
+
+    def test_migration_rejects_conflicting_mappings(self):
+        self.register_projects()
+        self.command("create", json.dumps(self.todo))
+        self.remove_task_references()
+        database = self.root / "data" / "kanban.sqlite3"
+        with sqlite3.connect(database) as db:
+            db.execute("DROP TABLE project_codes")
+        before = database.read_bytes()
+
+        self.command("migrate-ids", "--project", 1, "hc", error="every unassigned")
+        self.command("migrate-ids", "--project", 1, "hc", "--project", 2, "hc",
+                     error="already reserved")
+        self.command("migrate-ids", "--project", 1, "hc", "--project", 1, "pwa",
+                     error="Duplicate project")
+        self.command("migrate-ids", "--project", 1, "hc", "--project", 3, "pwa",
+                     error="Project not found")
+
+        self.assertEqual(database.read_bytes(), before)
+        self.assertNotIn("code", self.command("resolve", self.a))
+        self.assertNotIn("task_ref", self.command("get", 1))
+
+    def test_independent_task_references(self):
+        self.command("register", "A", self.a, "--code", "hc")
+        self.command("register", "B", self.b, "--code", "pwa")
+        self.command("register", "C", self.root, "--code", "pbsb")
+        (self.a / "file.md").write_text("First")
+        (self.b / "file.md").write_text("Second")
+
+        tasks = [
+            self.command("create", json.dumps(dict(self.todo, project=name)))
+            for name in ("A", "B", "C", "B", "A")
+        ]
+
+        self.assertEqual([task["task_ref"] for task in tasks],
+                         ["#hc-1", "#pwa-1", "#pbsb-1", "#pwa-2", "#hc-2"])
+        self.assertEqual(self.command("get", "#pwa-1"), tasks[1])
+        self.assertEqual(self.command("get", "pbsb-1"), tasks[2])
+        self.assertEqual(self.command("get", 1), tasks[0])
+        self.assertEqual(self.command("preview", "pwa-1", "file.md")["lines"], ["Second"])
+        self.assertEqual(self.command("preview", "#hc-1", "file.md")["lines"], ["First"])
+        for reference in ("#pwa-0", "pwa-01", "#pwa-", "pwa-1-2", "##pwa-1"):
+            self.command("get", reference, error="Expected a task reference")
+        self.command("get", "other-1", error="not found")
+        self.command("update", "pwa-1", 1, '{"project":"A"}', error="Cannot move")
+        updated = self.command("update", "#pwa-1", 1, '{"title":"New title"}')
+        self.assertEqual(updated["task_ref"], "#pwa-1")
+        self.command("rename", 2, "Updated project")
+        self.assertEqual(self.command("get", "pwa-1"), dict(updated, project="Updated project"))
+        self.command("delete-task", "pwa-1", 1, error="Stale revision")
+        self.command("delete-task", "#pwa-1", 2)
+        self.assertEqual(self.command("get", "#hc-1"), tasks[0])
+        self.assertEqual(self.command("get", "#pbsb-1"), tasks[2])
+        self.command("get", "#pwa-1", error="not found")
+
+    def test_failed_create_preserves_project_counter(self):
+        self.register_projects()
+        self.command("create", json.dumps(self.todo))
+        with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
+            db.execute(
+                """
+                CREATE TRIGGER reject_task
+                BEFORE INSERT ON tasks
+                WHEN NEW.title = 'Reject'
+                BEGIN
+                    SELECT RAISE(ABORT, 'Rejected');
+                END
+                """
+            )
+
+        self.command("create", json.dumps(dict(self.todo, title="Reject")), error="Rejected")
+        created = self.command("create", json.dumps(self.todo))
+
+        self.assertEqual(created["task_ref"], "#a-2")
 
     def test_optional_briefs(self):
         self.assertIsNone(self.command("brief", self.a))
@@ -296,18 +444,17 @@ class Tasks(unittest.TestCase):
         self.command("create", json.dumps(self.todo))
         self.command("create", json.dumps(self.todo))
         self.command("update", 3, 1, '{"title":"Changed"}')
-        self.use_legacy_tasks()
         before = self.command("board")
         details = self.command("project-details")
         delete = ["delete-project", 1, "--name", "A", "--root", details[0]["root"]]
-        approved = ["--task", 3, 2, "--task", 2, 1]
+        approved = ["--task", "#a-2", 2, "--task", "a-1", 1]
 
         self.command(*delete, *approved, error="Brief revision")
         self.command(*delete, "--brief-revision", 1, error="Task list")
         self.command(*delete, "--brief-revision", 1, "--task", 2, 1, error="Task list")
         self.command(*delete, "--brief-revision", 1, "--task", 2, 1, "--task", 3, 1,
                      error="Task list")
-        self.command(*delete, "--brief-revision", 1, *approved, "--task", 1, 1, error="Task list")
+        self.command(*delete, "--brief-revision", 1, *approved, "--task", "b-1", 1, error="Task list")
         self.assertEqual(self.command("board"), before)
         self.assertEqual(self.command("project-details"), details)
 
@@ -316,7 +463,12 @@ class Tasks(unittest.TestCase):
         self.assertEqual(result, {"deleted_project": 1, "deleted_tasks": [2, 3]})
         self.assertEqual(self.command("project-details"), [other])
         self.assertEqual(self.command("list"), [sibling])
-        self.assertEqual(self.command("create", json.dumps(dict(self.todo, project="B")))["id"], 4)
+        next_task = self.command("create", json.dumps(dict(self.todo, project="B")))
+        self.assertEqual(next_task["id"], 4)
+        self.assertEqual(next_task["task_ref"], "#b-2")
+        self.command("register", "New name", self.a)
+        restored = self.command("create", json.dumps(dict(self.todo, project="New name")))
+        self.assertEqual(restored["task_ref"], "#a-3")
 
     def test_delete_project_rolls_back_on_failure(self):
         self.register_projects()

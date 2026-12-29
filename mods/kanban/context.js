@@ -32,6 +32,10 @@ export function currentSession(origin) {
   return { target, address: agent.address, cwd: pane.cwd };
 }
 
+export function taskReference(task) {
+  return task.task_ref ?? "#" + task.id;
+}
+
 export function taskContext(task) {
   const fields = [
     ["Tujuan", task.goal],
@@ -40,7 +44,7 @@ export function taskContext(task) {
     ["Langkah berikutnya", task.next_step],
     ["Bukti dan pemeriksaan", task.evidence],
   ];
-  const heading = "Tugas #" + task.id + " · " + task.project + " · " + task.title;
+  const heading = "Tugas " + taskReference(task) + " · " + task.project + " · " + task.title;
   return [heading, ...fields.filter(([, value]) => value)
     .map(([label, value]) => label + ": " + value)].join("\n");
 }

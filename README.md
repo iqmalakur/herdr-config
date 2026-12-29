@@ -2,7 +2,7 @@
 
 Personal Herdr configuration with an Indonesian Kanban board for tracking work across projects.
 Agents create tasks only on request. Ask an agent to track work in Kanban or
-resume an existing task by ID. Agents manage cards through a local Python CLI.
+resume an existing task by its full ID, such as `#hc-20`. Agents manage cards through a local Python CLI.
 You can review progress and send task context from the board.
 
 ## Install
@@ -28,6 +28,7 @@ Select the **Kanban** layout in Settings. Each button appears when the base
 setup and its feature are ready. If a tool moves, ask your agent to verify setup again.
 
 Open **Projects** to see project names, root directories and optional local briefs.
+Each project has a stable code and a separate task sequence. Deleting tasks leaves gaps.
 Ask your agent to register a project or update its brief. The [Projects guide](features/PROJECTS.md)
 explains how agents use the brief during ordinary work.
 

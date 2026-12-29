@@ -52,9 +52,10 @@ Each root and name must be unique. Keep separate worktrees distinct.
 Use the known project name when registering a new root. Otherwise use its
 folder name. Ask the user when the name or root is ambiguous.
 Never register an alias for an existing root.
+Use a unique lowercase code for each project. See [Projects](PROJECTS.md) for code rules.
 
 ```sh
-kanban register "Project name" "/absolute/path/to/project"
+kanban register "Project name" "/absolute/path/to/project" --code pn
 kanban rename 1 "New project name"
 ```
 
@@ -62,6 +63,17 @@ Use the project ID from `projects` for a rename. Renaming updates its cards.
 When a legacy project has a verified root, use `register` with
 `--from-name "Old name"` to link those cards. Never merge unrelated projects.
 The mapping and tasks live in the local SQLite database. Do not edit it directly.
+
+## Task references
+
+Use the full `task_ref` from the CLI, such as `#hc-20`, in messages and commands.
+Quote references containing `#` in the shell. The CLI also accepts `hc-20`.
+An old numeric ID refers to the original global task ID.
+Never interpret a bare number as a project number.
+
+Each project has its own sequence. Deletion leaves the number unused.
+Renaming a project keeps the reference. An update cannot move a task between projects.
+If an existing installation lacks project codes, follow [SETUP.md](../SETUP.md).
 
 ## Send task context
 
@@ -112,16 +124,16 @@ kanban create '{
   "progress": "Memulai pemeriksaan tampilan.",
   "next_step": "Periksa posisi ID pada kartu."
 }'
-kanban get 1
-kanban update 1 1 '{
+kanban get '#hc-1'
+kanban update '#hc-1' 1 '{
   "status": "review",
   "progress": "ID sudah tampil di samping nama proyek.",
   "request": "Periksa keterbacaan ID pada jendela sempit.",
   "next_step": "Tindak lanjuti hasil tinjauan.",
   "evidence": "Pemeriksaan [mod Kanban](mods/kanban/main.js:34) lulus."
 }'
-kanban get 1
-kanban update 1 2 '{
+kanban get '#hc-1'
+kanban update '#hc-1' 2 '{
   "status": "done",
   "progress": "Tampilan kartu sudah disetujui.",
   "evidence": "Pemeriksaan Herdr dan tinjauan pengguna selesai."
@@ -140,8 +152,8 @@ Delete a task only on explicit user request. Read it first and verify the projec
 title and revision. Use the current ID and revision in place of the example values.
 
 ```sh
-kanban get 12
-kanban delete-task 12 3
+kanban get '#hc-12'
+kanban delete-task '#hc-12' 3
 ```
 
 If the revision changed, review the latest task before proceeding.

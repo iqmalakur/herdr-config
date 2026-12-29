@@ -54,6 +54,21 @@ Use `set-brief` to add or replace the text. Use `clear-brief` to remove it.
 On a stale revision, reread the brief and reconcile the changes.
 Renaming a project keeps its brief. A nested project has its own brief.
 
+## Project codes
+
+Use the registered code for task references. Keep it stable when renaming a project.
+For a new project, use the user's preferred code or propose a short code.
+Start with a lowercase letter. Use only lowercase ASCII letters and digits.
+If a code is already reserved, choose another before registering.
+
+```sh
+projects register "Example" "/absolute/project" --code ex
+```
+
+Without `--code`, registration derives a code from the project name.
+Re-registering the same root restores its code and last task number.
+The numeric project ID still identifies the project for brief and registry commands.
+
 ## Delete a project
 
 Delete a registration only on explicit user request. This removes its local brief.
@@ -66,10 +81,10 @@ The following example removes a project with one task and a brief.
 ```sh
 projects project-details
 projects list
-projects delete-project 2 --name "Example" --root "/absolute/project" --brief-revision 1 --task 12 3
+projects delete-project 2 --name "Example" --root "/absolute/project" --brief-revision 1 --task '#ex-12' 3
 ```
 
-Repeat `--task ID REVISION` for each approved task. Omit it for an empty project.
+Repeat `--task REF REVISION` for each approved task. Omit it for an empty project.
 Use the exact brief revision from `project-details`, including after clearing a brief.
 The default revision is zero for projects that never had a brief.
 The CLI rejects a mismatched task list or revision and preserves all records.

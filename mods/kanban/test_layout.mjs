@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-const source = ["ui.js", "files.js", "project-view.js", "main.js"].map(name =>
+const source = ["ui.js", "files.js", "project-view.js", "context.js", "main.js"].map(name =>
   readFileSync(new URL(name, import.meta.url), "utf8")
     .replace(/^import [^;]+;$/gm, "")
     .replace(/^export (default )?/gm, "")
@@ -63,7 +63,7 @@ function fixture(zoom = 1) {
   view.setup = { python: ["/python", "-B"], code: ["/code"] };
   view.projects = [{ id: 1, name: "A" }];
   view.tasks = ["todo", "doing", "review", "done"].map((status, index) => ({
-    id: index + 1, project: "A", status, priority: "low", title: "Uji",
+    id: index + 1, task_ref: "#pbsb-" + (index + 1), project: "A", status, priority: "low", title: "Uji",
     goal: "Periksa", next_step: "Tinjau", updated_at: "2026-12-28",
   }));
 
@@ -97,6 +97,7 @@ test("Keep four columns and restore the visible column after widening", () => {
   assert.ok(board.children.every(column => column.state.min_w === 240));
   assert.ok(board.children.every(column => column.state.w === 240));
   assert.equal(4 * board.children[0].state.min_w + 3 * board.gap + 2 * board.p, 1024);
+  assert.equal(elements.get("task-ref-1").child, "#pbsb-1");
 
   resize(650);
   view.rememberColumn(cx);
@@ -113,6 +114,7 @@ test("Switch detail and preview between layouts without losing selection", () =>
   resize(2828);
   click("project-1");
   click("task-3");
+  assert.equal(elements.get("detail-ref-3").child, "#pbsb-3 · A");
   const file = { reference: "a.js:2", line: 2, lines: ["A", "B"] };
   view.preview = file;
   render();
@@ -173,13 +175,14 @@ test("Projects displays optional briefs as text and keeps selection on resize", 
   const root = "/work/" + "folder/".repeat(20);
   view.projects = [
     { id: 1, name: "A", root: "/a", brief: null },
-    { id: 2, name: "B", root, brief },
+    { id: 2, name: "B", root, brief, code: "pbsb" },
   ];
 
   resize(900);
   assert.equal(elements.get("project-list").w, 240);
   assert.equal(elements.get("project-brief").child, "Belum ada brief");
   click("project-2");
+  assert.equal(elements.get("project-code").child, "pbsb");
   const segments = elements.get("project-root").children;
   assert.equal(segments.map(segment => segment.state.child).join(""), root);
   assert.equal(elements.get("project-brief").child, brief);

@@ -1,5 +1,6 @@
 """Local project names, roots and optional agent briefs."""
 
+import re
 from pathlib import Path
 
 
@@ -20,7 +21,23 @@ def registry(db):
         ORDER BY name COLLATE NOCASE
         """
     )
-    return [dict(row) for row in rows]
+    projects = [dict(row) for row in rows]
+    if not db.execute(
+        """
+        SELECT 1
+        FROM sqlite_master
+        WHERE type = 'table' AND name = 'project_codes'
+        """
+    ).fetchone():
+        return projects
+    codes = {
+        row["root"]: row["code"]
+        for row in db.execute("SELECT root, code FROM project_codes")
+    }
+    for project in projects:
+        if project["root"] in codes:
+            project["code"] = codes[project["root"]]
+    return projects
 
 
 def resolve(projects, path):
@@ -108,7 +125,48 @@ def project_name(value):
     return name
 
 
-def register(db, name, root, previous=None):
+def assign_code(db, project, code=None):
+    db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS project_codes (
+            root TEXT PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            last_number INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    root = project["root"]
+    existing = db.execute(
+        """
+        SELECT code
+        FROM project_codes
+        WHERE root = ?
+        """,
+        (root,),
+    ).fetchone()
+    if existing:
+        if code is not None and code != existing["code"]:
+            raise ValueError("Project code cannot change.")
+        return dict(project, code=existing["code"])
+
+    if code is None:
+        words = re.findall(r"[a-z0-9]+", project["name"].lower())
+        code = words[0] if len(words) == 1 else "".join(word[0] for word in words)
+    if not re.fullmatch(r"[a-z][a-z0-9]*", code):
+        raise ValueError("Use a lowercase project code starting with a letter.")
+    if db.execute("SELECT 1 FROM project_codes WHERE code = ?", (code,)).fetchone():
+        raise ValueError("Project code already reserved. Choose a unique code.")
+    db.execute(
+        """
+        INSERT INTO project_codes (root, code)
+        VALUES (?, ?)
+        """,
+        (root, code),
+    )
+    return dict(project, code=code)
+
+
+def register(db, name, root, previous=None, code=None):
     name = project_name(name)
     path = Path(root).expanduser()
     if not path.is_absolute() or not path.is_dir():
@@ -118,7 +176,7 @@ def register(db, name, root, previous=None):
     for project in projects:
         same_root = Path(project["root"]) == Path(root)
         if same_root and project["name"] == name:
-            return project
+            return assign_code(db, project, code)
         if same_root or project["name"].casefold() == name.casefold():
             raise ValueError("Project name or root already registered.")
         if previous and project["name"] == previous:
@@ -140,7 +198,7 @@ def register(db, name, root, previous=None):
         """,
         (name, root),
     )
-    return {"id": row.lastrowid, "name": name, "root": root}
+    return assign_code(db, {"id": row.lastrowid, "name": name, "root": root}, code)
 
 
 def rename(db, project_id, name):

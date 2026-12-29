@@ -50,6 +50,21 @@ Use a VS Code launcher that runs directly through Herdr. On Windows, avoid batch
 Omit unavailable optional tools. Without `hc`, the board offers **Salin konteks**.
 Without VS Code, the preview hides **Buka di VS Code**.
 
+## Upgrade existing task IDs
+
+For an existing database, inspect `project-details` and `board` before migration.
+Confirm the code for each project without a code. Verify its name and root.
+Resolve any unregistered task projects before continuing.
+
+Run the verified Python command with `mods/kanban/tasks.py migrate-ids`.
+Pass one `--project ID CODE` pair per unassigned project.
+For example, use `--project 1 hc --project 2 pwa --project 3 pbsb` only
+after verifying that those IDs match the intended projects.
+
+Check that every existing task has its original number and a new `task_ref`.
+Verify that project roots, briefs, revisions and task history match the original data.
+The migration preserves existing codes. New installations assign codes during registration.
+
 ## Save local setup
 
 Store verified results in `data/setup.json` in the active configuration.

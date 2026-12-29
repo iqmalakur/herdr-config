@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from contextlib import closing
@@ -10,7 +11,8 @@ from pathlib import Path
 
 from preview import preview
 from projects import (
-    delete_project, project_details, register, registry, rename, resolve, update_brief,
+    assign_code, delete_project, project_details, register, registry, rename,
+    require_project_id, resolve, update_brief,
 )
 
 
@@ -62,18 +64,38 @@ def validate(changes, current):
 def task_from_row(row):
     task = {"priority": "low", **dict(row)}
     task.pop("terminal", None)
+    code = task.pop("project_code", None)
+    number = task.pop("project_number", None)
+    if code is not None:
+        task["task_ref"] = f"#{code}-{number}"
     return task
 
 
 def get(db, task_id):
-    row = db.execute(
-        """
-        SELECT *
-        FROM tasks
-        WHERE id = ?
-        """,
-        (task_id,),
-    ).fetchone()
+    value = str(task_id).removeprefix("#")
+    if re.fullmatch(r"[0-9]+", value):
+        row = db.execute(
+            """
+            SELECT *
+            FROM tasks
+            WHERE id = ?
+            """,
+            (value,),
+        ).fetchone()
+    else:
+        match = re.fullmatch(r"([a-z][a-z0-9]*)-([1-9][0-9]*)", value)
+        if not match:
+            raise ValueError("Expected a task reference such as #hc-20.")
+        if not has_task_references(db):
+            raise ValueError("Migrate project IDs before using task references.")
+        row = db.execute(
+            """
+            SELECT *
+            FROM tasks
+            WHERE project_code = ? AND project_number = ?
+            """,
+            match.groups(),
+        ).fetchone()
     if row is None:
         raise ValueError(f"Task {task_id} not found.")
     return task_from_row(row)
@@ -205,11 +227,110 @@ def ensure_task_sequence(db):
     db.execute("DROP TABLE tasks_legacy")
 
 
+def has_task_references(db):
+    return any(row["name"] == "project_code" for row in db.execute("PRAGMA table_info(tasks)"))
+
+
+def migrate_ids(db, mappings):
+    projects = registry(db)
+    seen = set()
+    for project_id, code in mappings:
+        project_id = int(project_id)
+        if project_id in seen:
+            raise ValueError("Duplicate project in migration.")
+        seen.add(project_id)
+        assign_code(db, require_project_id(projects, project_id), code)
+    projects = registry(db)
+    if any("code" not in project for project in projects):
+        raise ValueError("Supply a verified code for every unassigned project.")
+    names = {project["name"] for project in projects}
+    if any(row["project"] not in names for row in db.execute("SELECT DISTINCT project FROM tasks")):
+        raise ValueError("Register every task project before migration.")
+
+    if has_task_references(db):
+        return projects
+
+    db.execute("ALTER TABLE tasks ADD COLUMN project_code TEXT")
+    db.execute("ALTER TABLE tasks ADD COLUMN project_number INTEGER")
+    db.execute(
+        """
+        CREATE UNIQUE INDEX task_reference
+        ON tasks (project_code, project_number)
+        """
+    )
+    # Deleted legacy IDs have no project record. Preserve the global ceiling for
+    # projects with history and start empty projects at zero.
+    sequence = db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'tasks'").fetchone()
+    for project in projects:
+        result = db.execute(
+            """
+            UPDATE tasks
+            SET project_code = ?,
+                project_number = id
+            WHERE project = ?
+            """,
+            (project["code"], project["name"]),
+        )
+        if result.rowcount:
+            db.execute(
+                """
+                UPDATE project_codes
+                SET last_number = ?
+                WHERE root = ?
+                """,
+                (sequence["seq"], project["root"]),
+            )
+    return projects
+
+
 def require_project(db, name):
     for project in registry(db):
         if project["name"] == name:
             return project
     raise ValueError(f"Unknown project: {name}. Register its root first.")
+
+
+def create_task(db, task):
+    project = require_project(db, task["project"])
+    if not has_task_references(db):
+        migrate_ids(db, [])
+    if "code" not in project:
+        raise ValueError("Missing project code. Run migrate-ids first.")
+
+    db.execute(
+        """
+        UPDATE project_codes
+        SET last_number = last_number + 1
+        WHERE root = ?
+        """,
+        (project["root"],),
+    )
+    task["project_code"] = project["code"]
+    task["project_number"] = db.execute(
+        """
+        SELECT last_number
+        FROM project_codes
+        WHERE root = ?
+        """,
+        (project["root"],),
+    ).fetchone()["last_number"]
+    task["updated_at"] = datetime.now(timezone.utc).isoformat()
+    result = db.execute(
+        """
+        INSERT INTO tasks (
+            updated_at, project, title, goal, status, priority,
+            agent, terminal, progress, next_step, request, evidence,
+            project_code, project_number
+        )
+        VALUES (
+            :updated_at, :project, :title, :goal, :status, :priority,
+            :agent, '', :progress, :next_step, :request, :evidence,
+            :project_code, :project_number
+        )
+        """,
+        task,
+    )
+    return get(db, result.lastrowid)
 
 
 def write(args):
@@ -224,34 +345,22 @@ def write(args):
         if args.command in ("set-brief", "clear-brief"):
             return update_brief(db, args.id, args.revision, getattr(args, "brief", None))
         initialize(db)
-        if args.command in ("create", "delete-task", "delete-project"):
+        if args.command in ("create", "delete-task", "delete-project", "migrate-ids"):
             ensure_task_sequence(db)
+        if args.command == "migrate-ids":
+            return migrate_ids(db, args.project)
         if args.command == "delete-task":
             return delete_task(db, args.id, args.revision)
         if args.command == "delete-project":
-            return delete_project(db, args.id, args.name, args.root, args.brief_revision, args.task)
+            approved = [[get(db, reference)["id"], int(revision)] for reference, revision in args.task]
+            return delete_project(db, args.id, args.name, args.root, args.brief_revision, approved)
         if args.command == "register":
-            return register(db, args.name, args.root, args.from_name)
+            return register(db, args.name, args.root, args.from_name, args.code)
         if args.command == "rename":
             return rename(db, args.id, args.name)
         if args.command == "update":
             return update(db, args.id, args.revision, args.fields)
-        require_project(db, task["project"])
-        task["updated_at"] = datetime.now(timezone.utc).isoformat()
-        result = db.execute(
-            """
-            INSERT INTO tasks (
-                updated_at, project, title, goal, status, priority,
-                agent, terminal, progress, next_step, request, evidence
-            )
-            VALUES (
-                :updated_at, :project, :title, :goal, :status, :priority,
-                :agent, '', :progress, :next_step, :request, :evidence
-            )
-            """,
-            task,
-        )
-        return get(db, result.lastrowid)
+        return create_task(db, task)
 
 
 def require_revision(db, task_id, revision):
@@ -262,22 +371,24 @@ def require_revision(db, task_id, revision):
 
 
 def delete_task(db, task_id, revision):
-    require_revision(db, task_id, revision)
+    current = require_revision(db, task_id, revision)
     db.execute(
         """
         DELETE FROM tasks
         WHERE id = ? AND revision = ?
         """,
-        (task_id, revision),
+        (current["id"], revision),
     )
-    return {"deleted_task": task_id}
+    return {"deleted_task": current["id"], "task_ref": current.get("task_ref")}
 
 
 def update(db, task_id, revision, changes):
     current = require_revision(db, task_id, revision)
     task = validate(changes, current)
+    if task["project"] != current["project"]:
+        raise ValueError("Cannot move a task to another project.")
     require_project(db, task["project"])
-    task.update(id=task_id, revision=revision)
+    task.update(id=current["id"], revision=revision)
     task["updated_at"] = datetime.now(timezone.utc).isoformat()
     db.execute(
         """
@@ -298,7 +409,7 @@ def update(db, task_id, revision, changes):
         """,
         task,
     )
-    return get(db, task_id)
+    return get(db, current["id"])
 
 
 def main():
@@ -317,12 +428,15 @@ def main():
         if name == "set-brief":
             change_brief.add_argument("brief")
     show = commands.add_parser("preview")
-    show.add_argument("id", type=int)
+    show.add_argument("id")
     show.add_argument("path")
     add = commands.add_parser("register")
     add.add_argument("name")
     add.add_argument("root")
     add.add_argument("--from-name")
+    add.add_argument("--code")
+    migrate = commands.add_parser("migrate-ids")
+    migrate.add_argument("--project", nargs=2, action="append", default=[], metavar=("ID", "CODE"))
     change = commands.add_parser("rename")
     change.add_argument("id", type=int)
     change.add_argument("name")
@@ -331,23 +445,23 @@ def main():
     remove.add_argument("--name")
     remove.add_argument("--root")
     remove.add_argument("--brief-revision", type=int, default=0)
-    remove.add_argument("--task", nargs=2, type=int, action="append", default=[],
+    remove.add_argument("--task", nargs=2, action="append", default=[],
                         metavar=("ID", "REVISION"))
     commands.add_parser("count")
-    commands.add_parser("get").add_argument("id", type=int)
+    commands.add_parser("get").add_argument("id")
     delete = commands.add_parser("delete-task")
-    delete.add_argument("id", type=int)
+    delete.add_argument("id")
     delete.add_argument("revision", type=int)
     commands.add_parser("create").add_argument("fields", type=json.loads)
     edit = commands.add_parser("update")
-    edit.add_argument("id", type=int)
+    edit.add_argument("id")
     edit.add_argument("revision", type=int)
     edit.add_argument("fields", type=json.loads)
     args = parser.parse_args()
 
     try:
         if args.command in ("create", "update", "delete-task", "register", "rename",
-                            "delete-project", "set-brief", "clear-brief"):
+                            "delete-project", "set-brief", "clear-brief", "migrate-ids"):
             result = write(args)
         else:
             result = read(args.command, getattr(args, "id", None), getattr(args, "path", None))

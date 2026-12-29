@@ -3,7 +3,7 @@ import { h_flex, v_flex, ScrollHandle, VirtualListScrollHandle } from "gpui-base
 import { fileText, plainFileText, previewPanel } from "./files.js";
 import { button } from "./ui.js";
 import { projectView } from "./project-view.js";
-import { currentSession, deliverContext, taskContext } from "./context.js";
+import { currentSession, deliverContext, taskContext, taskReference } from "./context.js";
 import {
   appHome, checking, closeOverlay, exec, notify, openOverlay, props, readTextFile,
   settings, theme, window,
@@ -75,7 +75,8 @@ function card(task, selected, colors, select) {
     .cursor_pointer().hover(style => style.bg(colors.hover).cursor_pointer())
     .on_click(select)
     .child(h_flex().cursor_pointer().gap(8).text_size(12).text_color(colors.muted)
-      .child(div().cursor_pointer().flex_none().font_semibold().child("#" + task.id))
+      .child(div().id("task-ref-" + task.id).cursor_pointer().flex_none().max_w("60%").font_semibold()
+        .tooltip(taskReference(task)).child(taskReference(task)))
       .child(div().cursor_pointer().flex_1().min_w(0).truncate().child(task.project))
       .child(div().cursor_pointer().flex_none().px(5).rounded(4).bg(colors.surface)
         .font_medium().text_color(colors[tone]).child(priority)))
@@ -98,7 +99,8 @@ function details(task, width, colors, close, open, context) {
     ["Terakhir diperbarui", localTime(task.updated_at)],
   ];
   const content = v_flex().p(18).gap(16)
-    .child(div().text_color(colors.muted).child(task.project))
+    .child(div().id("detail-ref-" + task.id).text_color(colors.muted)
+      .child(taskReference(task) + " · " + task.project))
     .child(div().text_size(18).line_height(1.35).font_semibold().child(task.title))
     .child(div().text_color(colors[color]).font_medium().child(status))
     .children(fields.filter(([, text]) => text).map(([label, text, tone], index) =>
@@ -239,7 +241,7 @@ export default class Kanban extends View {
           return notify({ title: rejection, level: "warning" });
         }
         notify({
-          title: "Konteks tugas #" + task.id + " terkirim",
+          title: "Konteks tugas " + taskReference(latest) + " terkirim",
           body: session.target,
           level: "success",
         });
@@ -247,7 +249,7 @@ export default class Kanban extends View {
       } catch {
         if (attempted) {
           notify({
-            title: "Pengiriman tugas #" + task.id + " belum terkonfirmasi",
+            title: "Pengiriman tugas " + taskReference(task) + " belum terkonfirmasi",
             body: "Periksa sesi sebelum mengirim ulang.",
             level: "warning",
           });
@@ -303,7 +305,7 @@ export default class Kanban extends View {
     this.preview = file;
     cx.spawn(async context => {
       try {
-        const result = await runTask(this.setup.python, "preview", String(task.id), "--", reference);
+        const result = await runTask(this.setup.python, "preview", taskReference(task), "--", reference);
         if (this.preview !== file) return;
         Object.assign(file, result);
         this.scroll.scroll_to_item((file.line ?? 1) - 1, "center");
