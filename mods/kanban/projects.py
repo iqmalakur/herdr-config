@@ -59,10 +59,15 @@ def project_details(db, projects):
     return details
 
 
-def update_brief(db, project_id, revision, brief):
-    project = next((item for item in registry(db) if item["id"] == project_id), None)
+def require_project_id(projects, project_id):
+    project = next((item for item in projects if item["id"] == project_id), None)
     if project is None:
         raise ValueError("Project not found.")
+    return project
+
+
+def update_brief(db, project_id, revision, brief):
+    project = require_project_id(registry(db), project_id)
     if brief is not None:
         brief = brief.strip()
         if not brief or "\0" in brief:
@@ -141,9 +146,7 @@ def register(db, name, root, previous=None):
 def rename(db, project_id, name):
     name = project_name(name)
     projects = registry(db)
-    current = next((item for item in projects if item["id"] == project_id), None)
-    if current is None:
-        raise ValueError("Project not found.")
+    current = require_project_id(projects, project_id)
     if any(item["name"].casefold() == name.casefold() for item in projects
            if item["id"] != project_id):
         raise ValueError("Project name already registered.")
@@ -164,3 +167,52 @@ def rename(db, project_id, name):
         (name, current["name"]),
     )
     return dict(current, name=name)
+
+
+def delete_project(db, project_id, name, root, brief_revision, approved_tasks):
+    project = require_project_id(registry(db), project_id)
+    if (name is not None and name != project["name"]) or (
+        root is not None and root != project["root"]
+    ):
+        raise ValueError("Project changed. Read project-details again.")
+    details = project_details(db, [project])[0]
+    if details["revision"] != brief_revision:
+        raise ValueError("Brief revision changed. Read project-details again.")
+
+    rows = db.execute(
+        """
+        SELECT id, revision
+        FROM tasks
+        WHERE project = ?
+        ORDER BY id
+        """,
+        (project["name"],),
+    )
+    tasks = [[row["id"], row["revision"]] for row in rows]
+    if tasks != sorted(approved_tasks):
+        raise ValueError("Task list changed or incomplete. Specify each approved --task ID REVISION.")
+
+    if tasks:
+        db.execute(
+            """
+            DELETE FROM tasks
+            WHERE project = ?
+            """,
+            (project["name"],),
+        )
+    if details["revision"]:
+        db.execute(
+            """
+            DELETE FROM project_briefs
+            WHERE project_id = ?
+            """,
+            (project_id,),
+        )
+    db.execute(
+        """
+        DELETE FROM projects
+        WHERE id = ?
+        """,
+        (project_id,),
+    )
+    return {"deleted_project": project_id, "deleted_tasks": [task_id for task_id, _ in tasks]}

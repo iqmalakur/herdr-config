@@ -53,3 +53,24 @@ Replace the example ID and revision with the latest values from `brief`.
 Use `set-brief` to add or replace the text. Use `clear-brief` to remove it.
 On a stale revision, reread the brief and reconcile the changes.
 Renaming a project keeps its brief. A nested project has its own brief.
+
+## Delete a project
+
+Delete a registration only on explicit user request. This removes its local brief.
+Check the project name, root, brief revision and all matching tasks first.
+Ask before deleting any task the user has yet to approve.
+
+Use the verified project details and the latest revision of every approved task.
+The following example removes a project with one task and a brief.
+
+```sh
+projects project-details
+projects list
+projects delete-project 2 --name "Example" --root "/absolute/project" --brief-revision 1 --task 12 3
+```
+
+Repeat `--task ID REVISION` for each approved task. Omit it for an empty project.
+Use the exact brief revision from `project-details`, including after clearing a brief.
+The default revision is zero for projects that never had a brief.
+The CLI rejects a mismatched task list or revision and preserves all records.
+The operation affects only Herdr data. Project files stay on disk.

@@ -44,6 +44,26 @@ class Tasks(unittest.TestCase):
         self.command("register", "A", self.a)
         self.command("register", "B", self.b)
 
+    def use_legacy_tasks(self):
+        with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
+            schema = db.execute(
+                """
+                SELECT sql
+                FROM sqlite_master
+                WHERE name = 'tasks'
+                """
+            ).fetchone()[0]
+            db.execute("ALTER TABLE tasks RENAME TO original_tasks")
+            db.execute(schema.replace(" AUTOINCREMENT", ""))
+            db.execute(
+                """
+                INSERT INTO tasks
+                SELECT *
+                FROM original_tasks
+                """
+            )
+            db.execute("DROP TABLE original_tasks")
+
     def test_lifecycle(self):
         self.assertEqual(self.command("list"), [])
         self.assertEqual(self.command("count"), 0)
@@ -99,6 +119,60 @@ class Tasks(unittest.TestCase):
         updated = self.command("update", 1, 1, '{"priority":"medium"}')
         self.assertEqual(updated["priority"], "medium")
         self.assertEqual(self.command("get", 1), updated)
+
+    def test_delete_task_keeps_sequence(self):
+        self.register_projects()
+        first = self.command("create", json.dumps(self.todo))
+        latest = self.command("create", json.dumps(self.todo))
+        self.command("update", latest["id"], 1, '{"title":"Updated"}')
+
+        self.command("delete-task", latest["id"], 1, error="Stale revision")
+        self.assertEqual(self.command("get", latest["id"])["title"], "Updated")
+        self.command("delete-task", latest["id"], 2)
+        self.command("delete-task", latest["id"], 2, error="not found")
+        next_task = self.command("create", json.dumps(self.todo))
+        self.assertEqual(next_task["id"], 3)
+        self.command("delete-task", first["id"], first["revision"])
+        self.command("delete-task", next_task["id"], next_task["revision"])
+        self.assertEqual(self.command("board")["tasks"], [])
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            created = list(pool.map(lambda _: self.command("create", json.dumps(self.todo)), range(3)))
+
+        self.assertEqual(sorted(task["id"] for task in created), [4, 5, 6])
+
+    def test_legacy_sequence_migration(self):
+        self.register_projects()
+        self.command("create", json.dumps(dict(self.todo, priority="high")))
+        self.command("update", 1, 1, '{"title":"Updated"}')
+        self.command("create", json.dumps(dict(self.todo, project="B")))
+        self.use_legacy_tasks()
+        with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
+            db.execute("UPDATE tasks SET terminal = 't7' WHERE id = 1")
+            db.execute("UPDATE tasks SET id = 24 WHERE id = 2")
+        previous = self.command("get", 1)
+
+        self.command("delete-task", 24, 1)
+        self.assertEqual(self.command("get", 1), previous)
+        with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
+            self.assertEqual(db.execute("SELECT terminal FROM tasks").fetchone()[0], "t7")
+        self.assertEqual(self.command("create", json.dumps(self.todo))["id"], 25)
+
+    def test_failed_migration_rolls_back(self):
+        self.register_projects()
+        self.command("create", json.dumps(self.todo))
+        self.use_legacy_tasks()
+        with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
+            db.execute("ALTER TABLE tasks DROP COLUMN priority")
+            db.execute("ALTER TABLE tasks DROP COLUMN terminal")
+        before = self.command("board")
+        database = self.root / "data" / "kanban.sqlite3"
+        snapshot = database.read_bytes()
+
+        self.command("delete-task", 1, 1, error="terminal")
+
+        self.assertEqual(self.command("board"), before)
+        self.assertEqual(database.read_bytes(), snapshot)
 
     def test_concurrent_updates(self):
         self.register_projects()
@@ -202,6 +276,70 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.command("brief", nested), brief)
         self.assertEqual(self.command("brief", self.a), dict(renamed, brief="Parent", revision=1))
         self.assertEqual(self.command("list"), [])
+
+    def test_delete_empty_project(self):
+        self.register_projects()
+        self.command("delete-project", 1, "--name", "Old", error="Project changed")
+        self.command("delete-project", 1, "--root", self.b, error="Project changed")
+        self.command("delete-project", 1)
+
+        self.assertIsNone(self.command("resolve", self.a))
+        self.assertTrue(self.a.is_dir())
+        self.assertEqual(self.command("projects"), [self.command("resolve", self.b)])
+        self.command("delete-project", 1, error="Project not found")
+
+    def test_delete_project_requires_exact_approval(self):
+        self.register_projects()
+        self.command("set-brief", 1, 0, "Local A")
+        other = self.command("set-brief", 2, 0, "Local B")
+        sibling = self.command("create", json.dumps(dict(self.todo, project="B")))
+        self.command("create", json.dumps(self.todo))
+        self.command("create", json.dumps(self.todo))
+        self.command("update", 3, 1, '{"title":"Changed"}')
+        self.use_legacy_tasks()
+        before = self.command("board")
+        details = self.command("project-details")
+        delete = ["delete-project", 1, "--name", "A", "--root", details[0]["root"]]
+        approved = ["--task", 3, 2, "--task", 2, 1]
+
+        self.command(*delete, *approved, error="Brief revision")
+        self.command(*delete, "--brief-revision", 1, error="Task list")
+        self.command(*delete, "--brief-revision", 1, "--task", 2, 1, error="Task list")
+        self.command(*delete, "--brief-revision", 1, "--task", 2, 1, "--task", 3, 1,
+                     error="Task list")
+        self.command(*delete, "--brief-revision", 1, *approved, "--task", 1, 1, error="Task list")
+        self.assertEqual(self.command("board"), before)
+        self.assertEqual(self.command("project-details"), details)
+
+        result = self.command(*delete, "--brief-revision", 1, *approved)
+
+        self.assertEqual(result, {"deleted_project": 1, "deleted_tasks": [2, 3]})
+        self.assertEqual(self.command("project-details"), [other])
+        self.assertEqual(self.command("list"), [sibling])
+        self.assertEqual(self.command("create", json.dumps(dict(self.todo, project="B")))["id"], 4)
+
+    def test_delete_project_rolls_back_on_failure(self):
+        self.register_projects()
+        self.command("set-brief", 2, 0, "Local B")
+        self.command("create", json.dumps(dict(self.todo, project="B")))
+        before = self.command("board")
+        details = self.command("project-details")
+        with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
+            db.execute(
+                """
+                CREATE TRIGGER prevent_deletion
+                BEFORE DELETE ON projects
+                BEGIN
+                    SELECT RAISE(ABORT, 'Deletion failed');
+                END
+                """
+            )
+
+        self.command("delete-project", 2, "--brief-revision", 1, "--task", 1, 1,
+                     error="Deletion failed")
+
+        self.assertEqual(self.command("board"), before)
+        self.assertEqual(self.command("project-details"), details)
 
     def test_legacy_mapping_and_terminal(self):
         self.register_projects()

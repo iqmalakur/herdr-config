@@ -134,6 +134,20 @@ Completion clears the next step.
 Record the checks performed and any checks skipped.
 Use `kanban count` to count all tasks awaiting the user.
 
+## Delete a task
+
+Delete a task only on explicit user request. Read it first and verify the project,
+title and revision. Use the current ID and revision in place of the example values.
+
+```sh
+kanban get 12
+kanban delete-task 12 3
+```
+
+If the revision changed, review the latest task before proceeding.
+Deletion removes the card and its history. Task IDs keep increasing even when
+the board is empty. See [Projects](PROJECTS.md) for project removal.
+
 ## File references
 
 Use explicit Markdown links in task text. Write the path relative to the

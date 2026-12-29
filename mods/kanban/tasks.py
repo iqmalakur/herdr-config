@@ -9,7 +9,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from preview import preview
-from projects import project_details, register, registry, rename, resolve, update_brief
+from projects import (
+    delete_project, project_details, register, registry, rename, resolve, update_brief,
+)
 
 
 DATABASE = Path(__file__).resolve().parents[2] / "data" / "kanban.sqlite3"
@@ -137,20 +139,11 @@ def ensure_priority(db):
         )
 
 
-def initialize(db):
-    db.execute(
-        """
-        CREATE TABLE IF NOT EXISTS projects (
-            id INTEGER PRIMARY KEY,
-            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-            root TEXT NOT NULL UNIQUE
-        )
-        """
-    )
+def create_tasks_table(db):
     db.execute(
         """
         CREATE TABLE IF NOT EXISTS tasks (
-            id INTEGER PRIMARY KEY,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
             revision INTEGER NOT NULL DEFAULT 1,
             updated_at TEXT NOT NULL,
             project TEXT NOT NULL,
@@ -167,7 +160,49 @@ def initialize(db):
         )
         """
     )
+
+
+def initialize(db):
+    db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS projects (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            root TEXT NOT NULL UNIQUE
+        )
+        """
+    )
+    create_tasks_table(db)
     ensure_priority(db)
+
+
+def ensure_task_sequence(db):
+    schema = db.execute(
+        """
+        SELECT sql
+        FROM sqlite_master
+        WHERE type = 'table' AND name = 'tasks'
+        """
+    ).fetchone()["sql"]
+    if "AUTOINCREMENT" in schema.upper():
+        return
+
+    # Copy IDs before deletion so SQLite records the old maximum in sqlite_sequence.
+    db.execute("ALTER TABLE tasks RENAME TO tasks_legacy")
+    create_tasks_table(db)
+    db.execute(
+        """
+        INSERT INTO tasks (
+            id, revision, updated_at, project, title, goal, status, priority,
+            agent, terminal, progress, next_step, request, evidence
+        )
+        SELECT
+            id, revision, updated_at, project, title, goal, status, priority,
+            agent, terminal, progress, next_step, request, evidence
+        FROM tasks_legacy
+        """
+    )
+    db.execute("DROP TABLE tasks_legacy")
 
 
 def require_project(db, name):
@@ -189,6 +224,12 @@ def write(args):
         if args.command in ("set-brief", "clear-brief"):
             return update_brief(db, args.id, args.revision, getattr(args, "brief", None))
         initialize(db)
+        if args.command in ("create", "delete-task", "delete-project"):
+            ensure_task_sequence(db)
+        if args.command == "delete-task":
+            return delete_task(db, args.id, args.revision)
+        if args.command == "delete-project":
+            return delete_project(db, args.id, args.name, args.root, args.brief_revision, args.task)
         if args.command == "register":
             return register(db, args.name, args.root, args.from_name)
         if args.command == "rename":
@@ -213,10 +254,27 @@ def write(args):
         return get(db, result.lastrowid)
 
 
-def update(db, task_id, revision, changes):
+def require_revision(db, task_id, revision):
     current = get(db, task_id)
     if current["revision"] != revision:
         raise ValueError(f"Stale revision. Read task {task_id} again.")
+    return current
+
+
+def delete_task(db, task_id, revision):
+    require_revision(db, task_id, revision)
+    db.execute(
+        """
+        DELETE FROM tasks
+        WHERE id = ? AND revision = ?
+        """,
+        (task_id, revision),
+    )
+    return {"deleted_task": task_id}
+
+
+def update(db, task_id, revision, changes):
+    current = require_revision(db, task_id, revision)
     task = validate(changes, current)
     require_project(db, task["project"])
     task.update(id=task_id, revision=revision)
@@ -268,8 +326,18 @@ def main():
     change = commands.add_parser("rename")
     change.add_argument("id", type=int)
     change.add_argument("name")
+    remove = commands.add_parser("delete-project")
+    remove.add_argument("id", type=int)
+    remove.add_argument("--name")
+    remove.add_argument("--root")
+    remove.add_argument("--brief-revision", type=int, default=0)
+    remove.add_argument("--task", nargs=2, type=int, action="append", default=[],
+                        metavar=("ID", "REVISION"))
     commands.add_parser("count")
     commands.add_parser("get").add_argument("id", type=int)
+    delete = commands.add_parser("delete-task")
+    delete.add_argument("id", type=int)
+    delete.add_argument("revision", type=int)
     commands.add_parser("create").add_argument("fields", type=json.loads)
     edit = commands.add_parser("update")
     edit.add_argument("id", type=int)
@@ -278,7 +346,8 @@ def main():
     args = parser.parse_args()
 
     try:
-        if args.command in ("create", "update", "register", "rename", "set-brief", "clear-brief"):
+        if args.command in ("create", "update", "delete-task", "register", "rename",
+                            "delete-project", "set-brief", "clear-brief"):
             result = write(args)
         else:
             result = read(args.command, getattr(args, "id", None), getattr(args, "path", None))
