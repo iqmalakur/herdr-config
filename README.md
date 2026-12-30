@@ -51,7 +51,8 @@ Setup alone leaves tracking inactive.
 
 Select **Kanban** next to **Files** and **Changes**. The count shows how many tasks need your attention.
 Filter by project and select a card to see the latest work, review request and next step.
-The detail panel and shared context also show any background, scope, references and acceptance criteria.
+Cards show the task type when set. The detail panel and shared context also
+show the source, type, background, scope, references and acceptance criteria when available.
 
 | Column | Meaning |
 | --- | --- |

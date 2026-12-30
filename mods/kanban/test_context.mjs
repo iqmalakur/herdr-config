@@ -16,6 +16,7 @@ test("Send only to the original idle agent and offer copying only on refusal", a
   const pane = { ...origin, cwd: "/project/src" };
   const task = {
     id: 1, task_ref: "#pwa-1", project: "A", title: "Uji", goal: "Periksa hasil",
+    source: "permintaan penambahan fitur dari PM di Slack", task_type: "feature",
     background: "Filter gagal", scope: "Tanggal",
     references: "Setelah #pwa-2\n[Jira](https://jira.example.test/browse/PROJ-123)",
     acceptance_criteria: "Hari terakhir muncul",
@@ -70,6 +71,8 @@ test("Send only to the original idle agent and offer copying only on refusal", a
   assert.deepEqual(sends[0].slice(0, 5), ["send", "--if", "idle", "--json", "t7"]);
   assert.equal(sends[0][5], [
     "Tugas #pwa-1 · A · Uji",
+    "Sumber: permintaan penambahan fitur dari PM di Slack",
+    "Jenis tugas: feature",
     "Latar belakang: Filter gagal",
     "Tujuan: Periksa hasil",
     "Scope: Tanggal",

@@ -38,6 +38,8 @@ export function taskReference(task) {
 
 export function taskFields(task) {
   return [
+    ["Sumber", task.source],
+    ["Jenis tugas", task.task_type],
     ["Latar belakang", task.background],
     ["Tujuan", task.goal],
     ["Scope", task.scope],

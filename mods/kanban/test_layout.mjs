@@ -225,6 +225,26 @@ test("Route file and web links separately and reject unsupported schemes", () =>
   assert.equal(elements.has("detail-link-2-5-0"), false);
 });
 
+test("Show the type on the card and both optional fields in details", () => {
+  const { view, text, click, render } = fixture();
+  view.tasks[0].source = "Tiket Jira dari PM";
+  view.tasks[0].task_type = "bug";
+  render();
+
+  assert.ok(text.includes("bug"));
+  assert.ok(!text.includes("Tiket Jira dari PM"));
+  click("task-1");
+  assert.ok(text.includes("Sumber"));
+  assert.ok(text.includes("Tiket Jira dari PM"));
+  assert.ok(text.includes("Jenis tugas"));
+  assert.equal(text.filter(value => value === "bug").length, 2);
+
+  click("close-detail");
+  click("task-2");
+  assert.ok(!text.includes("Sumber"));
+  assert.ok(!text.includes("Jenis tugas"));
+});
+
 test("Cards and details show Indonesian dates and local time", () => {
   const { view, text, click } = fixture();
   view.tasks[0].updated_at = new Date(2026, 11, 30, 9, 5).toISOString();

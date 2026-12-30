@@ -83,6 +83,8 @@ class Tasks(unittest.TestCase):
         first = self.command("create", json.dumps(self.todo))
         second = self.command("create", json.dumps(dict(self.todo, project="B")))
         self.assertEqual(self.command("list"), [second, first])
+        self.assertEqual(first["source"], "Boss")
+        self.assertEqual(first["task_type"], "")
         self.assertTrue(first["updated_at"].endswith("+00:00"))
         self.command("update", 1, 1, '{"status":"doing"}', error="agent")
         self.command("update", 1, 1, json.dumps(dict(
@@ -103,6 +105,8 @@ class Tasks(unittest.TestCase):
     def test_optional_task_fields(self):
         self.register_projects()
         fields = dict(
+            source="permintaan penambahan fitur dari PM di Slack",
+            task_type="feature",
             background="Hari terakhir hilang",
             scope="Filter tanggal",
             references="Setelah #b-1\n[Kueri](query.sql:4)",
@@ -123,6 +127,23 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.command("board")["tasks"], [done])
         self.assertEqual(self.command("get", "#a-1"), done)
 
+    def test_task_metadata_can_be_cleared(self):
+        self.register_projects()
+        self.command("create", json.dumps(dict(self.todo, task_type="invalid")), error="task_type")
+        created = self.command("create", json.dumps(dict(self.todo, source="", task_type="bug")))
+
+        self.command("update", 1, 1, '{"task_type":"invalid"}', error="task_type")
+        updated = self.command("update", 1, 1, '{"source":"PM","task_type":"refactor"}')
+        cleared = self.command("update", 1, 2, '{"source":"","task_type":""}')
+
+        self.assertEqual(created["source"], "")
+        self.assertEqual(created["task_type"], "bug")
+        self.assertEqual(updated["source"], "PM")
+        self.assertEqual(updated["task_type"], "refactor")
+        self.assertEqual(cleared["source"], "")
+        self.assertEqual(cleared["task_type"], "")
+        self.assertEqual(self.command("get", 1), cleared)
+
     def test_priority(self):
         self.register_projects()
         first = self.command("create", json.dumps(self.todo))
@@ -140,14 +161,18 @@ class Tasks(unittest.TestCase):
 
     def test_legacy_task_columns(self):
         self.register_projects()
-        first = self.command("create", json.dumps(self.todo))
+        first = self.command("create", json.dumps(dict(self.todo, source="", task_type="")))
         with sqlite3.connect(self.root / "data" / "kanban.sqlite3") as db:
-            for field in ("priority", "background", "scope", "references", "acceptance_criteria"):
+            for field in ("priority", "source", "task_type", "background", "scope", "references", "acceptance_criteria"):
                 db.execute(f'ALTER TABLE tasks DROP COLUMN "{field}"')
 
         self.assertEqual(self.command("list"), [first])
         self.assertEqual(self.command("get", 1), first)
-        updated = self.command("update", 1, 1, '{"priority":"medium","scope":"Filter"}')
+        updated = self.command("update", 1, 1, json.dumps(dict(
+            priority="medium", scope="Filter", status="doing", agent="Codex", progress="Uji filter",
+        )))
+        self.assertEqual(updated["source"], "")
+        self.assertEqual(updated["task_type"], "")
         self.assertEqual(updated["priority"], "medium")
         self.assertEqual(updated["scope"], "Filter")
         self.assertEqual(self.command("get", 1), updated)
@@ -176,7 +201,9 @@ class Tasks(unittest.TestCase):
 
     def test_legacy_sequence_migration(self):
         self.register_projects()
-        self.command("create", json.dumps(dict(self.todo, priority="high", scope="Filter")))
+        self.command("create", json.dumps(dict(
+            self.todo, priority="high", scope="Filter", source="Tiket Jira dari PM", task_type="bug",
+        )))
         self.command("update", 1, 1, '{"title":"Updated"}')
         self.command("create", json.dumps(dict(self.todo, project="B")))
         self.use_legacy_tasks()

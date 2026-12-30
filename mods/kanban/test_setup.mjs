@@ -22,6 +22,7 @@ function fixture(name, props = {}) {
   const state = { text: null, reads: 0, commands, elements, copies };
   const task = {
     id: 1, task_ref: "#hc-20", title: "Uji", project: "A", status: "todo", priority: "low",
+    source: "Boss", task_type: "bug",
     references: "https://slack.example.test/archives/C123/p456?thread_ts=123.45",
     next_step: "Tinjau", updated_at: "2026-12-29", acceptance_criteria: "Filter bekerja",
   };
@@ -178,7 +179,8 @@ test("Direct alerts require setup and copy the latest task without hc", async ()
   await state.pending;
 
   assert.deepEqual(state.copies, [
-    "Tugas #hc-20 · A · Uji\nReferensi: https://slack.example.test/archives/C123/p456?thread_ts=123.45\n" +
+    "Tugas #hc-20 · A · Uji\nSumber: Boss\nJenis tugas: bug\n" +
+      "Referensi: https://slack.example.test/archives/C123/p456?thread_ts=123.45\n" +
       "Kriteria selesai: Filter bekerja\nLangkah berikutnya: Tinjau",
   ]);
   assert.equal(state.commands.length, 1);

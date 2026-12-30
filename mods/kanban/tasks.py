@@ -17,7 +17,8 @@ from projects import (
 
 
 DATABASE = Path(__file__).resolve().parents[2] / "data" / "kanban.sqlite3"
-OPTIONAL_FIELDS = ("background", "scope", "references", "acceptance_criteria")
+TASK_TYPES = ("bug", "feature", "refactor", "docs", "test", "chore", "investigation", "other")
+OPTIONAL_FIELDS = ("source", "task_type", "background", "scope", "references", "acceptance_criteria")
 FIELDS = (
     "project", "title", "goal", "status", "agent",
     "progress", "next_step", "request", "evidence", "priority",
@@ -39,6 +40,8 @@ def validate(changes, current):
     task.update({key: value.strip() for key, value in changes.items()})
     if task["priority"] not in ("low", "medium", "high"):
         raise ValueError("Priority must be low, medium or high.")
+    if task["task_type"] and task["task_type"] not in TASK_TYPES:
+        raise ValueError("Invalid task_type.")
 
     status = task["status"]
     if status not in ("todo", "doing", "review", "done"):
@@ -183,10 +186,6 @@ def create_tasks_table(db):
             project TEXT NOT NULL,
             title TEXT NOT NULL,
             goal TEXT NOT NULL,
-            background TEXT NOT NULL DEFAULT '',
-            scope TEXT NOT NULL DEFAULT '',
-            "references" TEXT NOT NULL DEFAULT '',
-            acceptance_criteria TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL,
             priority TEXT NOT NULL DEFAULT 'low',
             agent TEXT NOT NULL,
@@ -198,6 +197,7 @@ def create_tasks_table(db):
         )
         """
     )
+    ensure_task_columns(db)
 
 
 def initialize(db):
@@ -211,7 +211,6 @@ def initialize(db):
         """
     )
     create_tasks_table(db)
-    ensure_task_columns(db)
 
 
 def ensure_task_sequence(db):
@@ -232,12 +231,12 @@ def ensure_task_sequence(db):
         """
         INSERT INTO tasks (
             id, revision, updated_at, project, title, goal, status, priority,
-            background, scope, "references", acceptance_criteria,
+            source, task_type, background, scope, "references", acceptance_criteria,
             agent, terminal, progress, next_step, request, evidence
         )
         SELECT
             id, revision, updated_at, project, title, goal, status, priority,
-            background, scope, "references", acceptance_criteria,
+            source, task_type, background, scope, "references", acceptance_criteria,
             agent, terminal, progress, next_step, request, evidence
         FROM tasks_legacy
         """
@@ -337,13 +336,13 @@ def create_task(db, task):
         """
         INSERT INTO tasks (
             updated_at, project, title, goal, status, priority,
-            background, scope, "references", acceptance_criteria,
+            source, task_type, background, scope, "references", acceptance_criteria,
             agent, terminal, progress, next_step, request, evidence,
             project_code, project_number
         )
         VALUES (
             :updated_at, :project, :title, :goal, :status, :priority,
-            :background, :scope, :references, :acceptance_criteria,
+            :source, :task_type, :background, :scope, :references, :acceptance_criteria,
             :agent, '', :progress, :next_step, :request, :evidence,
             :project_code, :project_number
         )
@@ -355,7 +354,7 @@ def create_task(db, task):
 
 def write(args):
     if args.command == "create":
-        task = validate(args.fields, {})
+        task = validate(args.fields, {"source": "Boss"})
     if args.command != "register" and not DATABASE.exists():
         raise ValueError("Register a project first.")
     DATABASE.parent.mkdir(parents=True, exist_ok=True)
@@ -418,6 +417,8 @@ def update(db, task_id, revision, changes):
             project = :project,
             title = :title,
             goal = :goal,
+            source = :source,
+            task_type = :task_type,
             background = :background,
             scope = :scope,
             "references" = :references,

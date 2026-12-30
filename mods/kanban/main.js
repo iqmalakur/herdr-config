@@ -91,6 +91,9 @@ function card(task, selected, colors, select) {
       .child(div().cursor_pointer().flex_1().min_w(0).truncate().tooltip(task.project).child(task.project))
       .child(div().cursor_pointer().flex_none().text_color(colors[tone]).child(priority)))
     .child(div().w_full().cursor_pointer().font_semibold().text_size(14).child(task.title))
+    .when(Boolean(task.task_type), el => el.child(
+      div().cursor_pointer().text_size(12).text_color(colors.accent).child(task.task_type)
+    ))
     .child(div().w_full().cursor_pointer().text_color(colors.muted).child(summary))
     .child(div().cursor_pointer().text_size(11).text_color(colors.dim)
       .child(localTime(task.updated_at)));

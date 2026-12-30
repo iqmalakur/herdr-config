@@ -102,6 +102,19 @@ Use a short title, a concrete goal and the registered project name.
 Set `priority` to `low`, `medium` or `high`. The default is `low`.
 Include the latest outcome, the next action and any decision the user needs.
 
+For new tasks, use `source` to describe who requested the work and where it
+came from. Choose a name, role or short description in Indonesian.
+For example, use `permintaan penambahan fitur dari PM di Slack`.
+Keep links in `references`. The CLI uses `Boss` when you omit `source` on creation.
+
+Use `task_type` for the main outcome. Choose `bug`, `feature`, `refactor`, `docs`,
+`test`, `chore`, `investigation` or `other`. Leave it empty if the outcome is unclear.
+The board shows the type on the card. The detail panel and both context actions
+include each populated field.
+
+Both fields are optional. Use an empty string to leave either field blank.
+Existing cards keep empty values unless you set them explicitly.
+
 Use these optional text fields when they help an agent resume work.
 Each field accepts up to 4,000 characters. Use an empty string to clear a field.
 The detail panel and both context actions include only populated fields.
@@ -149,6 +162,8 @@ Keep the same task ID when changing sessions.
 kanban create '{
   "project": "Herdr Config",
   "title": "Periksa tampilan kartu",
+  "source": "Tiket Jira dari PM",
+  "task_type": "bug",
   "background": "ID tugas hanya terlihat di detail.",
   "goal": "Pastikan identitas tugas terlihat di papan.",
   "scope": "Tampilkan ID di kartu tanpa mengubah format ID.",
