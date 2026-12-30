@@ -13,12 +13,16 @@ const source = ["ui.js", "files.js", "project-view.js", "context.js", "main.js"]
 function fixture(zoom = 1) {
   const elements = new Map();
   const revealed = [];
+  const opened = [];
+  const text = [];
   const boardScroll = {
     offset: () => ({ x: 108 }),
     scroll_to_item: index => revealed.push(index),
   };
   const cx = {
     notify() {},
+    stop_propagation() {},
+    open_url: url => opened.push(url),
     timer: {
       after(_delay, callback) {
         cx.measure = callback;
@@ -35,6 +39,7 @@ function fixture(zoom = 1) {
         return (...args) => {
           if (method === "when" && args[0]) args[1](node);
           if (method === "id") elements.set(args[0], target);
+          if (method === "child" && typeof args[0] === "string") text.push(args[0]);
           target[method] = args[0] ?? true;
           return node;
         };
@@ -72,6 +77,7 @@ function fixture(zoom = 1) {
 
   function render() {
     elements.clear();
+    text.length = 0;
     view.render();
   }
 
@@ -86,7 +92,7 @@ function fixture(zoom = 1) {
   }
 
   render();
-  return { view, cx, elements, revealed, render, resize, click, setZoom: value => { zoom = value; } };
+  return { view, cx, elements, revealed, opened, text, render, resize, click, setZoom: value => { zoom = value; } };
 }
 
 test("Zoom reveals column shortcuts and the project filter clears unrelated details", () => {
@@ -193,6 +199,41 @@ test("Show references only in detail and allow file previews", () => {
   assert.equal(link.child, "Filter");
   assert.equal(link.tooltip, "filter.js:4");
   assert.equal(link.cursor_pointer, true);
+});
+
+test("Route file and web links separately and reject unsupported schemes", () => {
+  const { view, elements, opened, click } = fixture();
+  const jira = "https://jira.example.test/browse/PROJ-123";
+  const slack = "https://slack.example.test/archives/C123/p456?thread_ts=123.45&cid=C123";
+  view.tasks[0].references = [
+    "[Filter](filter.js:4)", "[Jira](" + jira + ")", "Slack (" + slack + ").",
+    "[Local](file:///tmp/a.js)", "[Other](javascript:alert(1))", "[Invalid](https:///bad)",
+  ].join("\n");
+  const files = [];
+  view.openFile = (task, path) => files.push([task.id, path]);
+
+  click("task-1");
+  click("detail-link-2-0-0");
+  click("detail-link-2-1-0");
+  click("detail-link-2-2-7");
+
+  assert.deepEqual(files, [[1, "filter.js:4"]]);
+  assert.deepEqual(opened, [jira, slack]);
+  assert.equal(elements.get("detail-link-2-1-0").tooltip, jira);
+  assert.equal(elements.has("detail-link-2-3-0"), false);
+  assert.equal(elements.has("detail-link-2-4-0"), false);
+  assert.equal(elements.has("detail-link-2-5-0"), false);
+});
+
+test("Cards and details show Indonesian dates and local time", () => {
+  const { view, text, click } = fixture();
+  view.tasks[0].updated_at = new Date(2026, 11, 30, 9, 5).toISOString();
+  view.tasks[1].updated_at = new Date(2026, 0, 5, 14, 30).toISOString();
+
+  click("task-1");
+
+  assert.equal(text.filter(value => value === "30 Desember 2026 · 09:05").length, 2);
+  assert.ok(text.includes("5 Januari 2026 · 14:30"));
 });
 
 test("A failed preview can be closed in narrow mode", () => {

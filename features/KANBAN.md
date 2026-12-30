@@ -110,7 +110,7 @@ The detail panel and both context actions include only populated fields.
 | --- | --- |
 | `background` | The original problem and why the work matters. |
 | `scope` | What the task covers and any explicit exclusions. |
-| `references` | Related task IDs, prerequisites and [file links](#file-references). |
+| `references` | Related task IDs, prerequisites, [file links](#file-references) and [web links](#web-references). |
 | `acceptance_criteria` | Expected results and how to verify them before completion. |
 
 For a requested plan, use separate cards for outcomes the user can review independently.
@@ -205,5 +205,12 @@ For example, use `[tampilan kartu](mods/kanban/main.js:34)`.
 The user can preview the file in Kanban and choose **Buka di VS Code**.
 Only reference verified, non-sensitive text files inside the project.
 Use forward slashes in references on all platforms.
-Avoid hidden paths, symlinks, junctions, absolute paths and external URLs.
+Avoid hidden paths, symlinks, junctions and absolute paths.
 The preview supports UTF-8 text up to 1 MiB.
+
+## Web references
+
+Use a full HTTP or HTTPS URL in task text. Paste the URL directly or use a
+Markdown label such as `[Jira PROJ-123](https://jira.example.com/browse/PROJ-123)`.
+Select the link in the detail panel to open it in the system browser.
+Copied and sent task context includes the full URL. Omit sensitive links.

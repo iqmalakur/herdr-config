@@ -16,7 +16,8 @@ test("Send only to the original idle agent and offer copying only on refusal", a
   const pane = { ...origin, cwd: "/project/src" };
   const task = {
     id: 1, task_ref: "#pwa-1", project: "A", title: "Uji", goal: "Periksa hasil",
-    background: "Filter gagal", scope: "Tanggal", references: "Setelah #pwa-2",
+    background: "Filter gagal", scope: "Tanggal",
+    references: "Setelah #pwa-2\n[Jira](https://jira.example.test/browse/PROJ-123)",
     acceptance_criteria: "Hari terakhir muncul",
   };
   const board = { projects: [{ name: "A", root: "/project" }], tasks: [task] };
@@ -73,6 +74,7 @@ test("Send only to the original idle agent and offer copying only on refusal", a
     "Tujuan: Periksa hasil",
     "Scope: Tanggal",
     "Referensi: Setelah #pwa-2",
+    "[Jira](https://jira.example.test/browse/PROJ-123)",
     "Kriteria selesai: Hari terakhir muncul",
   ].join("\n"));
   assert.equal(alerts.length, 0);

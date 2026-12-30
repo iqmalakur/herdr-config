@@ -2,14 +2,15 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, v_virtual_list, Scrollbar } from "gpui-base";
 import { button } from "./ui.js";
 
-const linkPattern = /\[([^\]\n]+)\]\(([^()\n]+)\)/g;
+const linkPattern = /\[([^\]\n]+)\]\(((?:[^()\n]|\([^()\n]*\))+)\)|\bhttps?:\/\/(?:[^\s<>"\]()]|\([^\s()]*\))+/gi;
+const webUrl = /^https?:\/\/[^\s/?#]+[^\s]*$/i;
 
 export function plainFileText(text) {
-  return text.replace(linkPattern, "$1");
+  return text.replace(linkPattern, (link, label) => label ?? link);
 }
 
 export function fileText(id, text, colors, open) {
-  if (!text.includes("](")) return div().child(text);
+  if (!text.includes("](") && !/https?:\/\//i.test(text)) return div().child(text);
   return v_flex().children(text.split(/\r?\n/).map((line, index) =>
     fileLine(id + "-" + index, line, colors, open)));
 }
@@ -24,14 +25,20 @@ function fileLine(id, text, colors, open) {
 
   let start = 0;
   for (const match of text.matchAll(linkPattern)) {
+    const [link, label, target] = match;
+    const reference = target ?? link.replace(/[.,;:!?]+$/, "");
+    const external = webUrl.test(reference);
+    if (!external && /^[a-z][a-z\d+.-]*:(?!\d+$)/i.test(reference)) continue;
+
     appendWords(text.slice(start, match.index));
     row.child(div().id(id + "-" + match.index).cursor_pointer().text_color(colors.accent)
-      .underline().tooltip(match[2]).child(match[1])
+      .min_w(0).underline().tooltip(reference).child(label ?? reference)
       .on_click((_event, cx) => {
         cx.stop_propagation();
-        open(match[2], cx);
+        if (external) cx.open_url(reference);
+        else open(reference, cx);
       }));
-    start = match.index + match[0].length;
+    start = match.index + (target ? link.length : reference.length);
   }
   appendWords(text.slice(start));
   return row;

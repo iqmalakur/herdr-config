@@ -59,11 +59,16 @@ async function runTask([command, ...args], ...action) {
   return JSON.parse(result.stdout);
 }
 
+const months = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+];
+
 function localTime(value) {
   const date = new Date(value);
   const pad = number => String(number).padStart(2, "0");
-  const day = [pad(date.getDate()), pad(date.getMonth() + 1), date.getFullYear()];
-  return day.join("/") + " · " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+  const day = [date.getDate(), months[date.getMonth()], date.getFullYear()];
+  return day.join(" ") + " · " + pad(date.getHours()) + ":" + pad(date.getMinutes());
 }
 
 function card(task, selected, colors, select) {
